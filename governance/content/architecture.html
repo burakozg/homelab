@@ -31,8 +31,9 @@
     and five apps — <code>shortlist</code>, <code>podcast-digest</code>, <code>vault-ask</code>,
     <code>security-digest</code>, <code>news-digest</code> — gave up their own LAN address and now sit
     on a private Docker bridge reached only
-    through Traefik's login gate. <code>clippings-topics</code> and <code>intake-digest</code> stay
-    on their LAN addresses: no browser admin surface worth gating, so no reason to move them.
+    through Traefik's login gate. <code>clippings-topics</code> stays on its LAN address: no browser admin surface worth gating, so no
+    reason to move it. <code>intake-digest</code> keeps its LAN address too (podcast-digest imports from it there)
+    but is also on the bridge since 2026-10-18, behind the login for its PDF upload page only.
     <code>family-calendar</code> joined the bridge but keeps its qnet address, for its fixed-IP e-ink display.
   </div>
 
