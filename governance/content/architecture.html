@@ -31,7 +31,7 @@
     and five apps — <code>shortlist</code>, <code>podcast-digest</code>, <code>vault-ask</code>,
     <code>security-digest</code>, <code>news-digest</code> — gave up their own LAN address and now sit
     on a private Docker bridge reached only
-    through Traefik's login gate. <code>clippings-topics</code> and <code>video-digest</code> stay
+    through Traefik's login gate. <code>clippings-topics</code> and <code>intake-digest</code> stay
     on their LAN addresses: no browser admin surface worth gating, so no reason to move them.
     <code>family-calendar</code> joined the bridge but keeps its qnet address, for its fixed-IP e-ink display.
   </div>
@@ -142,7 +142,7 @@
       </g>
       <g>
         <rect x="340" y="380" width="200" height="100" rx="7" class="card"/>
-        <text class="t-name" x="352" y="401">video-digest</text>
+        <text class="t-name" x="352" y="401">intake-digest</text>
         <text class="t-role" x="352" y="419">Video URL in, timestamped</text>
         <text class="t-note" x="352" y="435">summary note out. Exports</text>
         <text class="t-note" x="352" y="450">finished summaries hourly.</text>
@@ -243,7 +243,7 @@
 
       <!-- the one app-to-app link, now crossing the two sub-zones -->
       <path class="flow flow-link" d="M540,430 V488 H910 V478" marker-end="url(#a-link)"/>
-      <text class="t-edge" x="725" y="502" text-anchor="middle" fill="var(--link)">hourly import, by video-digest's qnet IP — the host routes it there</text>
+      <text class="t-edge" x="725" y="502" text-anchor="middle" fill="var(--link)">hourly import, by intake-digest's qnet IP — the host routes it there</text>
 
       <!-- the Mac pushes its source-side checks to homelab-jobs -->
       <path class="flow flow-mac" d="M1312,501 H1278 V662 H1234" marker-end="url(#a-mac)"/>

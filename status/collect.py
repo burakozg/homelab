@@ -140,7 +140,7 @@ def _get_json(
     req = urllib.request.Request(url, headers=headers)
     err = "unknown"
     # One retry for connection-level failures only. The macvlan LAN-IP targets
-    # (homelab-auth, video-digest) are reached from a bridge container through
+    # (homelab-auth, intake-digest) are reached from a bridge container through
     # the host, and the first connection after an idle spell can fail while an
     # immediate second one succeeds; an HTTP error status is a real answer and
     # is never retried.
@@ -169,7 +169,7 @@ def probe_health(app: App) -> dict[str, Any]:
     """The app's own health endpoint, kept raw as well as normalised.
 
     The shapes genuinely differ — podcast-digest reports `{status, couchdb,
-    scheduler}`, video-digest `{status, checks{...}, asr_worker}` — so the raw
+    scheduler}`, intake-digest `{status, checks{...}, asr_worker}` — so the raw
     body is kept and `ok` is derived. Inventing a common schema would throw away
     the per-app detail that makes a failure diagnosable.
     """
@@ -284,7 +284,7 @@ def image_labels(host: str, port: str, tags: list[str]) -> dict[str, dict[str, s
 
 #: Env names the apps use for "which vault database". They do not agree, and
 #: asking them to would be a bigger change than reading all three.
-_VAULT_DB_VARS = ("VAULT_DB", "PODAGENT_VAULT__DB", "VIDEODIGEST_VAULT__DB", "COUCHDB_DB")
+_VAULT_DB_VARS = ("VAULT_DB", "PODAGENT_VAULT__DB", "INTAKE_VAULT__DB", "VIDEODIGEST_VAULT__DB", "COUCHDB_DB")
 
 
 def vault_db_check(
@@ -306,7 +306,7 @@ def vault_db_check(
         if name in _VAULT_DB_VARS and value:
             found[name] = value
     if not found and config_db:
-        # video-digest and vault-ask take it from their shipped config.yaml
+        # intake-digest and vault-ask take it from their shipped config.yaml
         # rather than the environment. Same question, different place to look —
         # and leaving them unchecked would put a hole in the one check added
         # because a destination went wrong unnoticed.

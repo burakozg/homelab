@@ -20,7 +20,7 @@ central login. It is the one thing here with a compose file of its own.
 | **Security Digest** | Fetches security news, summarises and categorises it with an LLM, and delivers curated digests by email on a schedule. Runs as two independent instances from this one codebase — `security-digest` and `news-digest` — each with its own topics, schedule and Traefik route. | [security-digest](https://github.com/burakozg/security-digest) |
 | **Tasting Log** | Photo/chat capture of whisky, coffee, and other tastings via Claude vision, with lookup and Obsidian sync. | [taster](https://github.com/burakozg/taster) |
 | **Clippings → Topics** | Reads saved web clippings in the Obsidian vault, works out what each is about, and links them into the shared topic pages. | [clippings-topics](https://github.com/burakozg/clippings-topics) |
-| **video-digest** | Takes a video URL, gets the best available transcript, and writes a summarised, timestamped Obsidian note. | [video-digest](https://github.com/burakozg/video-digest) |
+| **intake-digest** | A generic intake queue: takes a video URL (and, next, PDFs from a NAS folder), gets the text, and writes a summarised Obsidian note. Formerly `video-digest`. | [video-digest](https://github.com/burakozg/video-digest) |
 | **vault-ask** | Answers questions against the Obsidian vault (semantic retrieval plus the link graph), read-only — the web is only a labelled fallback. | [vault-ask](https://github.com/burakozg/vault-ask) |
 | **shortlist** | A decision workspace for buying things: one persistent research conversation per decision, alongside a living comparison document it proposes edits to. | not yet published |
 | **homelab-auth** | One login for the homelab: replaces five apps' separate admin-panel keys with a single session, checked by Traefik's `forwardAuth` in front of each. See its own README for the DNS/cookie-domain mechanics. | [homelab-auth](https://github.com/burakozg/homelab-auth) |
@@ -80,7 +80,7 @@ enough that they cost real debugging time across more than one project:
 
   That is a real observation, but it is not universal, and it is worth
   knowing which since the alternative is assuming a working path is broken.
-  Measured 2026-09-03: `podcast-agent` reaches `video-digest` at its qnet
+  Measured 2026-09-03: `podcast-agent` reaches `intake-digest` at its qnet
   address, macvlan-to-macvlan on this host, 12 connections out of 12, median
   0.5 ms — the first one costing ~113 ms while ARP resolves. So this pair
   works and the `video_digest` import (below) depends on it. Test the actual
@@ -330,7 +330,7 @@ below for why and how; everything in this section applies to either vault, a
 new writer just needs to know which database it's joining.
 
 **Security vault** (db `the_brain`) — four applications write notes into it:
-`podcast-digest`, `security-digest`, `clippings-topics` and `video-digest` —
+`podcast-digest`, `security-digest`, `clippings-topics` and `intake-digest` —
 plus `vault-sync.sh` below and the person whose vault it is. They share one
 file whenever a note has to be one node in the graph: a topic page for
 "Anthropic" that several of them describe. Splitting it would put two
@@ -358,27 +358,30 @@ Owner tags in use in the security vault, so a new writer does not collide:
 | `podcast-digest` | `podcasts_` | `11 podcasts/`, `99 topics/` |
 | `security-digest` | `security_` | `99 topics/` and its own digests |
 | `clippings` | `clip_` | `99 topics/` only |
-| `video-digest` | `video_` | `13 video-summaries/`, `14 video-transcripts/` (whole-file), `99 topics/` |
+| `video-digest` ¹ | `video_` | `13 video-summaries/`, `14 video-transcripts/` (whole-file), `99 topics/` |
 | *(vault-sync.sh)* | `source:` | `30 projects/`, whole-file |
+
+¹ The owner tag names the *video writer*, not the service: `intake-digest` (renamed from `video-digest`) still writes `<!-- begin:video-digest -->` regions. It is
+the name of a region inside notes that already exist, so renaming it would orphan every one.
 
 The hobby vault's two writers (`taster`, `family_calendar`) don't appear here —
 whole-file ownership on disjoint folders needs no owner tag.
 
-### One app reading another: podcast-digest ← video-digest
+### One app reading another: podcast-digest ← intake-digest
 
 The only service-to-service link between these projects, and the one place a
-note deliberately does **not** get written twice. `video-digest` summarises a
+note deliberately does **not** get written twice. `intake-digest` summarises a
 video and writes `13 video-summaries/<video>.md` itself. The vault is a fine
 place to keep that and a poor place to work through it — nothing there records
 what has been read — so `podcast-digest` mirrors the summaries in as read-only
 episodes and lends them its console: read/unread, starring, search.
 
-It pulls rather than being pushed, over `GET /videos` on video-digest with its
+It pulls rather than being pushed, over `GET /videos` on intake-digest with its
 admin key (podcast-digest's own CouchDB is bound to loopback on purpose, so
 nothing outside the NAS host can write to it). Imported episodes carry
 `origin: "imported"` and a terminal `IMPORTED` status, which keeps them out of
 every pipeline stage, the weekly digest, the narration — **and out of both of
-podcast-digest's vault writers**. That last one is the point: video-digest has
+podcast-digest's vault writers**. That last one is the point: intake-digest has
 already written the note, and a second copy from a different owner tag is
 exactly the collision the rules above exist to prevent. Each summary is in the
 vault once, written by one application.

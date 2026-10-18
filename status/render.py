@@ -272,22 +272,22 @@ def _attention(fast: dict[str, Any], slow: dict[str, Any]) -> list[tuple[str, st
 
     out += _feed_alerts((fast.get("apps", {}).get("podcast-digest") or {}).get("extra", {}))
 
-    vd = (fast.get("apps", {}).get("video-digest") or {}).get("extra", {}).get("metrics", {})
+    vd = (fast.get("apps", {}).get("intake-digest") or {}).get("extra", {}).get("metrics", {})
     failed_jobs = (vd.get("jobs") or {}).get("failed") or 0
     total, written = vd.get("videos_total"), (vd.get("write_stage") or {}).get("done")
     unwritten = (total - written) if isinstance(total, int) and isinstance(written, int) else None
     if unwritten:
-        out.append(("bad", f"video-digest: {unwritten} video(s) never got a note"))
+        out.append(("bad", f"intake-digest: {unwritten} video(s) never got a note"))
     elif failed_jobs:
         # A failed *attempt* on a video that is written is history, not a
         # problem: the one on record is a YouTube 429 on the caption fetch,
         # after which the retry succeeded and the note landed. Counting it as an
         # open failure means the row never clears.
         out.append(
-            ("info", f"video-digest: {failed_jobs} failed attempt(s), all videos written")
+            ("info", f"intake-digest: {failed_jobs} failed attempt(s), all videos written")
         )
     if vd.get("pending_asr"):
-        out.append(("info", f"video-digest: {vd['pending_asr']} waiting on transcription"))
+        out.append(("info", f"intake-digest: {vd['pending_asr']} waiting on transcription"))
 
     for db, row in (fast.get("backups", {}).get("databases") or {}).items():
         if row.get("stale"):

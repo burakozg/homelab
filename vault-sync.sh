@@ -68,8 +68,8 @@ homelab/README.md|homelab/README.md
 homelab/nas-jobs/README.md|homelab/nas-jobs.md
 homelab/governance/README.md|homelab/governance.md
 clippings-topics/README.md|clippings-topics/README.md
-video-digest/README.md|video-digest/README.md
-video-digest/deploy-out/docker-compose.nas.yml|video-digest/docker-compose.yaml.md
+intake-digest/README.md|video-digest/README.md
+intake-digest/deploy-out/docker-compose.nas.yml|video-digest/docker-compose.yaml.md
 vault-ask/README.md|vault-ask/README.md
 vault-ask/OLLAMA-SETUP.md|vault-ask/OLLAMA-SETUP.md
 vault-ask/deploy-out/docker-compose.nas.yml|vault-ask/docker-compose.yaml.md
