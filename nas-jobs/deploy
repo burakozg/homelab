@@ -89,7 +89,7 @@ do_apply() {
 do_push() {
   nas_require_reachable
   local f pushed=0
-  for f in fast slow; do
+  for f in source slow; do
     [ -s "${STATUS_DIR}/${f}.json" ] || continue
     nas_put "${STATUS_DIR}/${f}.json" "${NAS_APP_DIR}/data/${f}.json"
     pushed=$((pushed + 1))

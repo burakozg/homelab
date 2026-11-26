@@ -1,0 +1,51 @@
+# Local AI services the apps call. Lives at /share/Container/ai/ on the server.
+# No published ports: neither API has authentication, so only containers on
+# homelab-internal can reach them, as http://ollama:11434 and http://kokoro:8880.
+name: ai
+
+x-common: &common
+  restart: unless-stopped
+  networks: [homelab-internal]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  # Embeddings for vault-ask. Its index was built with bge-m3: a different model
+  # build would need a full re-index.
+  ollama:
+    <<: *common
+    image: ollama/ollama:0.40.18
+    container_name: ollama
+    environment:
+      OLLAMA_KEEP_ALIVE: "30m"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      # A named volume on purpose: downloaded models stay out of the backup.
+      - ollama-models:/root/.ollama
+    cpus: "4.0"
+    mem_limit: 4g
+
+  # Text to speech for the podcast digest's weekly audio.
+  kokoro:
+    <<: *common
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.8.0
+    container_name: kokoro
+    environment:
+      # Match the CPU limit: more threads than cores allowed halves the speed.
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      ONNX_NUM_THREADS: "4"
+    cpus: "4.0"
+    # Narration is a background job; yield to transcription and queries.
+    cpu_shares: 512
+    mem_limit: 4g
+
+volumes:
+  ollama-models:
+
+networks:
+  homelab-internal:
+    external: true

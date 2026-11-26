@@ -1,0 +1,9 @@
+[Unit]
+Description=Homelab container and deploy checks, every 30 minutes
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*-*-* *:25,55:00
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Homelab container and deploy checks
+After=docker.service
+
+[Service]
+Type=oneshot
+# Reads docker directly, so it runs on the host as a member of the docker group;
+# the jobs container deliberately gets no docker socket.
+User=deploy
+Environment=HOMELAB_LOCAL=1
+Environment=HOMELAB_STATUS_DIR=/share/Container/homelab-jobs/data
+ExecStart=/usr/bin/python3 /usr/local/lib/homelab-status/collect.py --fast
+TimeoutStartSec=300

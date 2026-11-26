@@ -17,11 +17,13 @@ restart does not repeat a job that ran today, and a restart after a missed slot
 catches up immediately. A job still running when its next slot arrives is skipped,
 not stacked. First start therefore runs everything once.
 
-## What stays on the Mac
+## What runs elsewhere
 
-Tests, git state, outdated packages, container state and the deployed-commit
-comparison (`../status.sh`). The container has **no `docker.sock`** on purpose.
-The Mac pushes `fast.json` / `slow.json` here after each run (`./deploy push`).
+Container state, built revisions and config drift are checked by
+`homelab-status.timer` on the server's host (`../server`), because this container
+has **no `docker.sock`** on purpose. Tests, git state and outdated packages stay
+on the Mac (`../status.sh`), which sends `source.json` / `slow.json` here
+(`./deploy push`).
 
 ## Use
 
@@ -31,7 +33,7 @@ cp deploy.env.example .deploy.env   # real host, NAS_APP_DIR, JOBS_BACKUP_DIR
 ./deploy check       # healthy? live.json fresh? newest backup per db?
 ./deploy run live    # run one job now (also vault-doctor, backup-the_brain, backup-hobby)
 ./deploy logs
-./deploy push        # send the Mac's snapshots (status.sh does this)
+./deploy push        # send the Mac's source and test snapshots (status.sh does this)
 ```
 
 `./deploy render` writes `deploy-out/` (compose, `targets.json`, and `jobs.env` —

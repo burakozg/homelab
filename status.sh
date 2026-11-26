@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # One place that answers "is everything fine?" across the homelab.
 #
-#   ./status.sh            Mac-side checks, push them to the NAS, pull the live
-#                          signals back, render, print the summary
-#   ./status.sh --fast     the same (containers, revisions, config drift)
+#   ./status.sh            send the source state, pull the server's results,
+#                          render, print the summary
+#   ./status.sh --fast     the same
 #   ./status.sh --slow     test suites and outdated packages (minutes)
-#   ./status.sh --print    pull the NAS's live signals, print the summary
-#   ./status.sh --html     pull the NAS's live signals, re-render status.html
+#   ./status.sh --print    pull the server's results, print the summary
+#   ./status.sh --html     pull the server's results, re-render status.html
 #   ./status.sh --publish  push the architecture/models pages from the last snapshot
 #
-# Split in two, by what each side can see:
-#   NAS (nas-jobs/, a container) — health probes, backups, the vault: anything
-#     that needs only the network. It runs whether or not the laptop is awake,
-#     and renders the status page the governance site serves.
-#   Mac (this script) — what only exists here: test suites, unpushed work,
-#     outdated packages, and the commit each running image was built from.
+# Split by what each side can see:
+#   Server — health probes, backups and the vault (nas-jobs/, a container), and
+#     container state, built revisions and config drift (homelab-status.timer on
+#     the host). Both run whether or not the laptop is awake.
+#   Mac (this script) — what only exists here: the source (HEAD, unpushed work),
+#     test suites and outdated packages.
 #
 # Nothing here fails the run because one app is down — a collector that aborts
 # on the first problem is useless on the day it is needed. Every section carries
@@ -89,7 +89,7 @@ pull_from_nas() {
 
 case "${1:-}" in
   --slow)
-    "$PY" status/collect.py --slow
+    "$PY" status/collect.py --source --slow
     push_to_nas
     publish_governance
     exit 0 ;;
@@ -100,7 +100,7 @@ case "${1:-}" in
   *) echo "usage: $0 [--fast|--slow|--print|--html|--publish]" >&2; exit 2 ;;
 esac
 
-"$PY" status/collect.py --fast >/dev/null
+"$PY" status/collect.py --source >/dev/null
 push_to_nas
 pull_from_nas
 "$PY" status/render.py >/dev/null

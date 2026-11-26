@@ -27,7 +27,11 @@ files/macvlan-shim.service:/etc/systemd/system/macvlan-shim.service:644
 files/docker-wait-for-lan.conf:/etc/systemd/system/docker.service.d/wait-for-lan.conf:644
 files/90-panic-reboot.conf:/etc/sysctl.d/90-panic-reboot.conf:644
 files/91-macvlan-shim-arp.conf:/etc/sysctl.d/91-macvlan-shim-arp.conf:644
-files/daemon.json:/etc/docker/daemon.json:644"
+files/daemon.json:/etc/docker/daemon.json:644
+../status/collect.py:/usr/local/lib/homelab-status/collect.py:644
+../status/registry.py:/usr/local/lib/homelab-status/registry.py:644
+files/homelab-status.service:/etc/systemd/system/homelab-status.service:644
+files/homelab-status.timer:/etc/systemd/system/homelab-status.timer:644"
 
 if [ "${1:-}" = check ]; then
   bad=0
@@ -50,5 +54,5 @@ srv "docker network inspect homelab-internal >/dev/null 2>&1 || docker network c
 srv "docker network inspect '$LAN_NETWORK' >/dev/null 2>&1 || docker network create -d macvlan -o parent='$LAN_PARENT' --subnet '$LAN_SUBNET' --gateway '$LAN_GATEWAY' '$LAN_NETWORK'"
 srv "sudo -n systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1
      sudo -n systemctl daemon-reload && sudo -n sysctl -q --system >/dev/null &&
-     sudo -n systemctl enable macvlan-shim.service && sudo -n /usr/local/sbin/macvlan-shim.sh"
+     sudo -n systemctl enable macvlan-shim.service && sudo -n systemctl enable --now homelab-status.timer && sudo -n /usr/local/sbin/macvlan-shim.sh"
 echo "done. Docker settings (daemon.json, boot drop-in) apply at the next Docker restart."

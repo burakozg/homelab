@@ -26,6 +26,11 @@ itself only receives backups.
    homelab-auth and Traefik, then the rest.
 8. Reboot, and check that real requests work. "Up (healthy)" is not enough.
 
+`setup.sh` also installs the container checks for the status page
+(`homelab-status.timer`, code from `../status/`): run it again after changing
+those. Local AI services are in `../ai/`; run `ai/setup-models.sh` on the server
+after starting them.
+
 `./setup.sh check` shows whether the running server still matches this folder.
 
 ## Why the extra pieces exist

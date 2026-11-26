@@ -24,7 +24,8 @@ KEEP_LOCAL = 2
 MAGIC = b"SQLite format 3\x00"
 # Downloaded AI models: large, and fetched again on demand.
 EXCLUDE = {"/share/Container/podcast-digest/work/models",
-           "/var/lib/docker/volumes/asr-server_speaches-models"}
+           "/var/lib/docker/volumes/asr-server_speaches-models",
+           "/var/lib/docker/volumes/ai_ollama-models"}
 
 
 def conf():

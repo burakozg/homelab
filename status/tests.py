@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -298,6 +299,33 @@ class TestNothingLeaks(unittest.TestCase):
 
         self.assertEqual(re.findall(r"\b10\.0\.0\.\d+\b", source), [])
 
+
+
+class TestServerSideChecks(unittest.TestCase):
+    """The server has no repos: source facts arrive in a manifest from the Mac."""
+
+    LABELS = {"img": {"org.opencontainers.image.revision": "b" * 40}}
+
+    def _revision(self, head: str, history: list[str]) -> dict:
+        source = {"repo": {"head": head}, "history": history}
+        return collect.deployed_revision(collect.APPS[0], {"image": "img"}, self.LABELS, source)
+
+    def test_commits_ahead_comes_from_the_manifest_history(self) -> None:
+        out = self._revision("d" * 40, ["d" * 40, "c" * 40, "b" * 40])
+        self.assertEqual((out["state"], out["commits_ahead"]), ("behind", 2))
+
+    def test_matching_head_is_in_sync(self) -> None:
+        self.assertEqual(self._revision("b" * 40, ["b" * 40])["state"], "in-sync")
+
+    def test_no_manifest_yet_is_unknown_not_behind(self) -> None:
+        out = collect.deployed_revision(collect.APPS[0], {"image": "img"}, self.LABELS, {})
+        self.assertEqual(out["state"], "unknown")
+
+    def test_commands_run_here_on_the_server_and_over_ssh_elsewhere(self) -> None:
+        with mock.patch.object(collect, "LOCAL", True):
+            self.assertEqual(collect._remote("local", "", "docker ps"), ["sh", "-c", "docker ps"])
+        with mock.patch.object(collect, "LOCAL", False):
+            self.assertEqual(collect._remote("h", "22", "docker ps")[0], "ssh")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

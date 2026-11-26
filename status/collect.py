@@ -5,9 +5,12 @@ Three tiers, split by where the information exists:
 * ``--live`` (seconds, runs ON THE NAS in the homelab-jobs container) — health
   probes, queue depths, backup age, vault counts and vault health. Everything
   that needs only the network, so it keeps running when the Mac is shut.
-* ``--fast`` (seconds, runs on the Mac) — container state, the commit each image
-  was built from versus the repo's, shipped-config drift, vault destination.
-  These compare the NAS with source that exists only on the Mac.
+* ``--fast`` (seconds, runs ON THE DEPLOY SERVER from a systemd timer, with
+  ``HOMELAB_LOCAL=1``) — container state, the commit each image was built from
+  versus the repo's, shipped-config drift, vault destination. What it needs to
+  know about the source it reads from ``source.json``.
+* ``--source`` (a second, runs on the Mac) — each repo's HEAD, recent history,
+  uncommitted work and config hash, which exist only there.
 * ``--slow`` (minutes, Mac) — test suites, outdated packages, line counts.
 
 Each tier writes its own file and the reader merges them, so no run can
@@ -29,6 +32,7 @@ import json
 import os
 import re
 import contextlib
+import hashlib
 import signal
 import subprocess
 import sys
@@ -52,6 +56,11 @@ STATUS_DIR = Path(os.environ.get("HOMELAB_STATUS_DIR", Path.home() / ".homelab" 
 #: gone within a minute. Separate files cannot race; the reader merges them.
 FAST_FILE = STATUS_DIR / "fast.json"
 SLOW_FILE = STATUS_DIR / "slow.json"
+#: What the Mac knows about the source, for a collector that has no repos.
+SOURCE_FILE = STATUS_DIR / "source.json"
+#: Set on the deploy server: run docker here instead of over ssh.
+LOCAL = os.environ.get("HOMELAB_LOCAL") == "1"
+HISTORY_DEPTH = 300
 #: Written by the NAS; on the Mac this is a copy pulled by `--pull`.
 LIVE_FILE = STATUS_DIR / "live.json"
 #: What the nightly vault-doctor pass found. Scanning the vault parses all of it
@@ -213,6 +222,13 @@ def probe_extra(app: App) -> dict[str, Any]:
     return out
 
 
+def _remote(host: str, port: str, script: str, *options: str) -> list[str]:
+    """argv that runs `script` on the deploy server — here, if this is it."""
+    if LOCAL:
+        return ["sh", "-c", script]
+    return ["ssh", "-p", port, "-o", "BatchMode=yes", *options, host, script]
+
+
 def containers(host: str, port: str, docker: str) -> dict[str, Any]:
     """Every container on the NAS in one ssh round trip.
 
@@ -228,11 +244,10 @@ def containers(host: str, port: str, docker: str) -> dict[str, Any]:
         "|{{.Config.Image}}|{{.Image}}"
     )
     rc, out = _run(
-        [
-            "ssh", "-p", port, "-o", "BatchMode=yes",
-            "-o", f"ConnectTimeout={HTTP_TIMEOUT}", host,
-            f"{docker} inspect --format '{fmt}' $({docker} ps -aq)",
-        ],
+        _remote(
+            host, port, f"{docker} inspect --format '{fmt}' $({docker} ps -aq)",
+            "-o", f"ConnectTimeout={HTTP_TIMEOUT}",
+        ),
         timeout=SSH_TIMEOUT,
     )
     if rc != 0:
@@ -263,9 +278,7 @@ def image_labels(host: str, port: str, docker: str, tags: list[str]) -> dict[str
         f"--format '{{{{json .Config.Labels}}}}' 2>/dev/null || echo null"
         for t in tags
     )
-    rc, out = _run(
-        ["ssh", "-p", port, "-o", "BatchMode=yes", host, script], timeout=SSH_TIMEOUT
-    )
+    rc, out = _run(_remote(host, port, script), timeout=SSH_TIMEOUT)
     if rc != 0:
         return {}
     labels: dict[str, dict[str, str]] = {}
@@ -330,7 +343,7 @@ def container_envs(host: str, port: str, docker: str, names: list[str]) -> dict[
         f"--format '{{{{join .Config.Env \",\"}}}}' 2>/dev/null || echo ''"
         for n in names
     )
-    rc, out = _run(["ssh", "-p", port, "-o", "BatchMode=yes", host, script], timeout=SSH_TIMEOUT)
+    rc, out = _run(_remote(host, port, script), timeout=SSH_TIMEOUT)
     if rc != 0:
         return {}
     envs: dict[str, list[str]] = {}
@@ -358,9 +371,7 @@ def shipped_config_db(app: App, host: str, port: str) -> str | None:
         f" || {docker} exec '{app.container}' sh -c "
         f"\"grep -m1 -rE '^[[:space:]]+db:' /config/config.yaml /app/config.yaml 2>/dev/null\""
     )
-    rc, out = _run(
-        ["ssh", "-p", port, "-o", "BatchMode=yes", host, probe], timeout=SSH_TIMEOUT
-    )
+    rc, out = _run(_remote(host, port, probe), timeout=SSH_TIMEOUT)
     # Deliberately not gated on the exit code: grep given two candidate paths
     # exits non-zero when one is missing, even having matched in the other. The
     # output is the answer; the status is noise.
@@ -391,14 +402,19 @@ def repo_state(app: App) -> dict[str, Any]:
     }
 
 
-def deployed_revision(app: App, container: dict[str, Any], labels: dict[str, Any]) -> dict[str, Any]:
+def deployed_revision(
+    app: App,
+    container: dict[str, Any],
+    labels: dict[str, Any],
+    source: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """How far the running image is from the repo's HEAD.
 
     `unknown` is a real and expected answer until each app is next deployed —
     the labels only exist on images built after nas_build_labels landed. Saying
     so is the point; guessing from timestamps is what this replaces.
     """
-    repo = repo_state(app)
+    repo = source.get("repo", {}) if source is not None else repo_state(app)
     tag = (container or {}).get("image")
     stamped = (labels.get(tag) or {}).get("org.opencontainers.image.revision")
     if not stamped:
@@ -414,8 +430,13 @@ def deployed_revision(app: App, container: dict[str, Any], labels: dict[str, Any
             "deployed": sha[:8],
             "built_from_dirty_tree": dirty_build,
         }
-    rc, out = _run(["git", "rev-list", "--count", f"{sha}..{head}"], cwd=registry.repo_path(app))
-    ahead = int(out.strip()) if rc == 0 and out.strip().isdigit() else None
+    if source is not None:
+        # Newest first, so a commit's position is how far HEAD has moved past it.
+        history = source.get("history") or []
+        ahead = history.index(sha) if sha in history else None
+    else:
+        rc, out = _run(["git", "rev-list", "--count", f"{sha}..{head}"], cwd=registry.repo_path(app))
+        ahead = int(out.strip()) if rc == 0 and out.strip().isdigit() else None
     return {
         "state": "behind",
         "deployed": sha[:8],
@@ -425,7 +446,17 @@ def deployed_revision(app: App, container: dict[str, Any], labels: dict[str, Any
     }
 
 
-def shipped_config_drift(app: App, host: str, port: str) -> dict[str, Any] | None:
+def local_config_sha(app: App) -> str | None:
+    """sha256 of the repo's copy of the file a deploy ships, if there is one."""
+    if not app.shipped_config:
+        return None
+    local = registry.repo_path(app) / app.shipped_config
+    return hashlib.sha256(local.read_bytes()).hexdigest() if local.exists() else None
+
+
+def shipped_config_drift(
+    app: App, host: str, port: str, source: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     """Whether the NAS's config.yaml still matches the repo's.
 
     Deploy ships this file, so a mismatch means someone edited it in place — a
@@ -439,8 +470,8 @@ def shipped_config_drift(app: App, host: str, port: str) -> dict[str, Any] | Non
     """
     if not app.shipped_config or not app.app_dir:
         return None
-    local = registry.repo_path(app) / app.shipped_config
-    if not local.exists():
+    mine = source.get("config_sha") if source is not None else local_config_sha(app)
+    if not mine:
         return None
     docker = registry.docker_bin(app)
     probe = (
@@ -449,16 +480,10 @@ def shipped_config_drift(app: App, host: str, port: str) -> dict[str, Any] | Non
         f"else {docker} exec '{app.container}' sh -c "
         f"\"sha256sum /app/{app.shipped_config} 2>/dev/null | cut -d' ' -f1\"; fi"
     )
-    rc, out = _run(
-        ["ssh", "-p", port, "-o", "BatchMode=yes", host, probe],
-        timeout=SSH_TIMEOUT,
-    )
+    rc, out = _run(_remote(host, port, probe), timeout=SSH_TIMEOUT)
     remote = out.strip().splitlines()[0] if rc == 0 and out.strip() else None
     if not remote:
         return {"state": "unknown", "reason": "not readable on the NAS or in the container"}
-    import hashlib
-
-    mine = hashlib.sha256(local.read_bytes()).hexdigest()
     return {"state": "in-sync" if mine == remote else "drifted"}
 
 
@@ -734,9 +759,12 @@ def collect_live() -> dict[str, Any]:
 
 
 def collect_fast() -> dict[str, Any]:
-    """What can only be known by comparing the NAS with source on this Mac."""
+    """Containers on the deploy server, compared with what is known of the source."""
     first = APPS[0]
-    target = registry.ssh_target(first)
+    # On the server there are no repos: what is known about the source is what
+    # the Mac last sent. `None` means "look at the repo", which is the Mac.
+    manifest = _read(SOURCE_FILE) if LOCAL else None
+    target = ("local", "") if LOCAL else registry.ssh_target(first)
     host, port = target if target else ("", "22")
     docker = registry.docker_bin(first)
     boxes = containers(host, port, docker) if host else {"error": "no ssh target configured"}
@@ -746,11 +774,12 @@ def collect_fast() -> dict[str, Any]:
 
     def one(app: App) -> tuple[str, dict[str, Any]]:
         box = boxes.get(app.container, {}) if isinstance(boxes, dict) else {}
+        source = None if manifest is None else (manifest.get("apps") or {}).get(app.name, {})
         return app.name, {
             "container": box or {"state": "absent"},
-            "revision": deployed_revision(app, box, labels),
-            "repo": repo_state(app),
-            "config": shipped_config_drift(app, host, port) if host else None,
+            "revision": deployed_revision(app, box, labels, source),
+            "repo": repo_state(app) if source is None else source.get("repo", {"tracked": False}),
+            "config": shipped_config_drift(app, host, port, source) if host else None,
             "vault_db": vault_db_check(
                 app,
                 envs.get(app.container, []),
@@ -761,27 +790,46 @@ def collect_fast() -> dict[str, Any]:
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         apps = dict(pool.map(one, APPS))
 
+    out: dict[str, Any] = {"collected_at": now(), "apps": apps}
+    if manifest is not None:
+        out["source_collected_at"] = manifest.get("collected_at")
+    return out
+
+
+def collect_source() -> dict[str, Any]:
+    """What only the Mac can say about each app's source."""
+    apps: dict[str, Any] = {}
+    for app in APPS:
+        rc, history = _run(
+            ["git", "log", f"-{HISTORY_DEPTH}", "--format=%H"], cwd=registry.repo_path(app)
+        ) if (registry.repo_path(app) / ".git").exists() else (1, "")
+        apps[app.name] = {
+            "repo": repo_state(app),
+            "history": history.split() if rc == 0 else [],
+            "config_sha": local_config_sha(app),
+        }
     return {"collected_at": now(), "apps": apps}
 
 
 def pull_live() -> str | None:
-    """Copy the NAS's live.json here. Returns an error string, or None on success."""
+    """Copy the server's live.json and fast.json here. Returns an error string, or None."""
     env = registry.read_env(JOBS_ENV)
     host, port, home = env.get("NAS_SSH"), env.get("NAS_SSH_PORT", "22"), env.get("NAS_APP_DIR")
     if not (host and home):
         return "nas-jobs/.deploy.env is not configured"
-    rc, out = _run(
-        ["ssh", "-p", port, "-o", "BatchMode=yes", "-o", f"ConnectTimeout={HTTP_TIMEOUT}", host,
-         f"cat '{home}/data/live.json'"],
-        timeout=SSH_TIMEOUT,
-    )
-    if rc != 0:
-        return out.strip()[:200] or f"ssh exit {rc}"
-    try:
-        payload = json.loads(out)
-    except ValueError:
-        return "live.json on the NAS is not valid JSON"
-    _write(LIVE_FILE, payload)
+    for name, destination in (("live.json", LIVE_FILE), ("fast.json", FAST_FILE)):
+        rc, out = _run(
+            ["ssh", "-p", port, "-o", "BatchMode=yes", "-o", f"ConnectTimeout={HTTP_TIMEOUT}", host,
+             f"cat '{home}/data/{name}'"],
+            timeout=SSH_TIMEOUT,
+        )
+        if rc != 0:
+            return out.strip()[:200] or f"ssh exit {rc}"
+        try:
+            payload = json.loads(out)
+        except ValueError:
+            return f"{name} on the server is not valid JSON"
+        _write(destination, payload)
     return None
 
 
@@ -880,8 +928,9 @@ def _lock(tier: str):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--live", action="store_true", help="health, queues, backups, vault (the NAS runs this)")
-    ap.add_argument("--pull", action="store_true", help="copy the NAS's live.json here")
+    ap.add_argument("--pull", action="store_true", help="copy the server's live.json and fast.json here")
     ap.add_argument("--fast", action="store_true", help="containers, revisions, config drift")
+    ap.add_argument("--source", action="store_true", help="repo state for the server's collector (Mac)")
     ap.add_argument("--slow", action="store_true", help="test suites and outdated packages")
     args = ap.parse_args()
     if targets := os.environ.get("HOMELAB_TARGETS"):
@@ -890,13 +939,14 @@ def main() -> int:
         error = pull_live()
         print("pulled live.json" if error is None else f"pull failed: {error}")
         return 0 if error is None else 1
-    if not (args.live or args.fast or args.slow):
+    if not (args.live or args.fast or args.source or args.slow):
         args.fast = True
 
     written = []
     for tier, enabled, gather, target in (
         ("live", args.live, collect_live, LIVE_FILE),
         ("fast", args.fast, collect_fast, FAST_FILE),
+        ("source", args.source, collect_source, SOURCE_FILE),
         ("slow", args.slow, collect_slow, SLOW_FILE),
     ):
         if not enabled:

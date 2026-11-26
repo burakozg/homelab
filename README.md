@@ -523,33 +523,29 @@ The answer is a page on the server, `https://<governance host>/`, behind the sam
 login as the apps, plus `./status.sh` for the terminal. The work is split by
 what each side can see:
 
-- **Server** (`homelab-jobs`, every 30 min): each app's health endpoint and
-  queues, backup ages, the vault's document counts. Anything that needs only the
-  network. It renders the page itself, so the page refreshes while the Mac is
-  asleep.
+- **Server, `homelab-jobs`** (every 30 min): health endpoints and queues, backup
+  ages, vault counts. Anything that needs only the network. It renders the page.
+- **Server, `homelab-status.timer`** (every 30 min, on the host, installed by
+  `server/setup.sh`): container state and restart counts, how far each running
+  image is behind the source, config drift, vault destination.
 - **Mac** (`com.homelab.status-fast`, every 30 min; `status-slow`, daily 04:00):
-  what exists only here — container state and restart counts, how far the running
-  image is behind the repo, config drift (all via the server's docker, over ssh), plus
-  test suites, unpushed work and outdated packages. Each run pushes its snapshot
-  to the NAS so the page includes it.
+  what exists only here — each repo's HEAD and unpushed work (`source.json`),
+  test suites and outdated packages.
 
 ```sh
-./status.sh            # Mac checks, push to the NAS, pull live signals, print
+./status.sh            # send the source state, pull the server's results, print
 ./status.sh --slow     # test suites and outdated packages (minutes)
-./status.sh --print    # pull the NAS's live signals, print the summary
+./status.sh --print    # pull the server's results, print the summary
 ./status.sh --publish  # push the Architecture and Models pages
 ```
 
 Three properties are deliberate, and each exists because of a specific way this
 kind of tool goes wrong:
 
-- **The Mac still does what only it can.** Tests, unpushed work, outdated
-  packages and the commit a running image was built from exist nowhere else. The
-  jobs container deliberately has no `docker.sock`: it would be root-equivalent
-  on the server to save one ssh call, so container state stays a Mac-side signal.
-  The cost: while the Mac sleeps, container/revision rows go stale. The page
-  shows that age in its own "container & deploy checks" cell (stale at 8 h)
-  instead of letting a fresh health probe make them look current.
+- **No collector gets more than it needs.** The jobs container has no
+  `docker.sock`, which would be root-equivalent; container checks run as a host
+  service instead. Revisions and drift are compared with what the Mac last sent,
+  so after a commit they update when the Mac next runs.
 - **Every section carries its own timestamp, and a stale one is drawn in red.**
   The failure mode of a dashboard is not being wrong, it is being old while
   looking current — turning "not checked since Tuesday" into a reassurance.
