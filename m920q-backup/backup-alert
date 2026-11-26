@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Checks that the backups are arriving and sends mail when they are not.
+Runs as root on the server, every half hour.
+
+  backup-alert          check, record the result, mail if needed
+  backup-alert test     send a test mail now
+
+A problem is mailed once it has been seen twice in a row (one unreachable moment
+is not an alert), repeated daily while it lasts, and followed by one mail when
+everything is fine again. The result of every check is also written to
+HEALTH_FILE, which the status page reads.
+"""
+import json, os, smtplib, socket, subprocess, sys, time
+from datetime import datetime, timezone
+from email.message import EmailMessage
+
+CONF = "/etc/m920q-backup.conf"
+STATE = "/var/lib/backup-alert/state.json"
+HEALTH_FILE = "/share/Container/homelab-jobs/data/backup-health.json"
+BAD_RUNS_BEFORE_MAIL = 2
+REPEAT_SECONDS = 23 * 3600 + 1800
+
+# (name, command): exit 0 is good, and the output is the explanation.
+COMMANDS = [
+    ("Server archive on the NAS", ["/usr/local/sbin/m920q-backup", "check"]),
+    ("Vault dumps on the NAS", ["/usr/local/sbin/vault-dump-push", "check"]),
+]
+UNITS = [
+    ("Last nightly backup run", "m920q-backup.service"),
+    ("Last vault dump transfer", "vault-dump-push.service"),
+]
+
+
+def read_env(path):
+    values = {}
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip().strip("\"'")
+    return values
+
+
+def run_command(name, command):
+    try:
+        p = subprocess.run(command, capture_output=True, text=True, timeout=420)  # the NAS can be slow
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"name": name, "ok": False, "detail": f"could not run: {type(e).__name__}"}
+    lines = [l for l in (p.stdout + p.stderr).splitlines() if l.strip()]
+    return {"name": name, "ok": p.returncode == 0, "detail": "; ".join(lines[-3:])[:400]}
+
+
+def unit_result(name, unit):
+    p = subprocess.run(["systemctl", "show", unit, "--property=Result", "--value"],
+                       capture_output=True, text=True, timeout=30)
+    result = p.stdout.strip()
+    return {"name": name, "ok": p.returncode == 0 and result == "success",
+            "detail": result or "unknown"}
+
+
+def checks():
+    return ([run_command(n, c) for n, c in COMMANDS]
+            + [unit_result(n, u) for n, u in UNITS])
+
+
+def decide(state, ok, now):
+    """Returns (mail to send: None, "problem" or "recovered", new state).
+
+    The new state assumes the mail goes out; the caller keeps the old
+    `last_mail` if it does not, so the next run tries again.
+    """
+    if ok:
+        mail = "recovered" if state.get("last_mail") else None
+        return mail, {}
+    new = {"bad_runs": state.get("bad_runs", 0) + 1, "last_mail": state.get("last_mail")}
+    due = not new["last_mail"] or now - new["last_mail"] >= REPEAT_SECONDS
+    if new["bad_runs"] >= BAD_RUNS_BEFORE_MAIL and due:
+        new["last_mail"] = now
+        return "problem", new
+    return None, new
+
+
+def compose(kind, results):
+    host = socket.gethostname()
+    failed = [r for r in results if not r["ok"]]
+    subject = {
+        "problem": f"Backup problem on {host}: {', '.join(r['name'] for r in failed)}",
+        "recovered": f"Backups fine again on {host}",
+        "test": f"Test: backup alerting on {host}",
+    }[kind]
+    body = "\n".join(f"{'ok    ' if r['ok'] else 'FAILED'}  {r['name']}: {r['detail']}"
+                     for r in results)
+    body += ("\n\nOn the server:\n"
+             "  sudo journalctl -u m920q-backup -u vault-dump-push -n 60\n"
+             "  sudo m920q-backup check && sudo vault-dump-push check\n")
+    return subject, body
+
+
+def send(subject, body):
+    conf = read_env(CONF)
+    secrets = read_env(conf["ALERT_ENV"])
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = secrets["SMTP_USER"]
+    msg["To"] = conf.get("ALERT_TO") or secrets.get("DIGEST_EMAIL_TO") or secrets["SMTP_USER"]
+    msg.set_content(body)
+    with smtplib.SMTP(conf.get("SMTP_HOST", "smtp.gmail.com"),
+                      int(conf.get("SMTP_PORT", "587")), timeout=60) as smtp:
+        smtp.starttls(context=__import__("ssl").create_default_context())
+        smtp.login(secrets["SMTP_USER"], secrets["SMTP_PASSWORD"])
+        smtp.send_message(msg)
+
+
+def write_json(path, payload, mode):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(payload, f, indent=2)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def main():
+    results = checks()
+    ok = all(r["ok"] for r in results)
+    try:
+        with open(STATE) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    mail, new = decide(state, ok, time.time())
+    error = None
+    if mail:
+        try:
+            send(*compose(mail, results))
+            print(f"mailed: {mail}")
+        except Exception as e:  # any failure must reach the status page
+            error = f"{type(e).__name__}: {e}"[:200]
+            new = {**state, "bad_runs": new.get("bad_runs", 0)}
+    for r in results:
+        print(f"{'ok    ' if r['ok'] else 'FAILED'}  {r['name']}: {r['detail']}")
+    os.makedirs(os.path.dirname(STATE), mode=0o700, exist_ok=True)
+    write_json(STATE, new, 0o600)
+    if os.path.isdir(os.path.dirname(HEALTH_FILE)):
+        write_json(HEALTH_FILE, {
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "checks": results, "mail_error": error,
+        }, 0o644)
+    if error:
+        sys.exit(f"could not send the alert mail: {error}")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if not args:
+        main()
+    elif args == ["test"]:
+        send(*compose("test", checks()))
+        print("test mail sent")
+    else:
+        sys.exit(__doc__)

@@ -46,4 +46,16 @@ ones, twice an hour, to the `vault-couchdb` folder beside the archive folder on
 the NAS, with the same restricted key. Check what the NAS actually holds with
 `sudo vault-dump-push check` — the jobs' own status only sees the local copies.
 
+## Alerts
+
+`backup-alert.timer` runs at :20 and :50 and checks four things: the newest
+archive on the NAS (26 h), the newest vault dumps on the NAS (30 h), and whether
+the last backup run and dump transfer succeeded. A problem seen twice in a row is
+mailed, repeated daily while it lasts, and followed by a mail on recovery. The
+results appear on the status page, which also flags a check that stopped running.
+
+Mail goes through the account in `ALERT_ENV` (by default the security digest's
+`.env`, read at send time; nothing is copied). `sudo backup-alert test` sends a
+test mail. It cannot report that the server itself is off.
+
 Downloaded AI model caches are left out (see `EXCLUDE` in `m920q-backup`).

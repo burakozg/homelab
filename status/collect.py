@@ -516,6 +516,29 @@ def backups() -> dict[str, Any]:
     return out
 
 
+def offsite_backups() -> dict[str, Any] | None:
+    """What the server's backup-alert last found: are the copies on the NAS?
+
+    The dumps listed by `backups()` are the local ones, which stay fresh while
+    nothing leaves the machine. None where the file has never been written.
+    """
+    path = Path(os.environ.get("HOMELAB_STATUS_DIR", Path.home() / ".homelab" / "status"))
+    path = path / "backup-health.json"
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"error": f"unreadable: {type(exc).__name__}"}
+    age_h = None
+    try:
+        checked = datetime.fromisoformat(data["checked_at"])
+        age_h = round((datetime.now(UTC) - checked).total_seconds() / 3600, 1)
+    except (KeyError, TypeError, ValueError):
+        pass
+    return {**data, "age_hours": age_h}
+
+
 #: Folders where a " 2.md" suffix is produced legitimately and is not a
 #: duplicate at all — the Obsidian Web Clipper names files this way. Matches
 #: clippings-topics' janitor, which reaps everywhere except here.
@@ -752,7 +775,7 @@ def collect_live() -> dict[str, Any]:
     return {
         "collected_at": now(),
         "apps": apps,
-        "backups": backups(),
+        "backups": {**backups(), "offsite": offsite_backups()},
         "vault": vault(),
         "vault_health": vault_health(),
     }

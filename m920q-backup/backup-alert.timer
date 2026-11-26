@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the backups twice an hour, between the dump transfers
+
+[Timer]
+OnCalendar=*-*-* *:20,50:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

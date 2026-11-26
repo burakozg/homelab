@@ -327,5 +327,22 @@ class TestServerSideChecks(unittest.TestCase):
         with mock.patch.object(collect, "LOCAL", False):
             self.assertEqual(collect._remote("h", "22", "docker ps")[0], "ssh")
 
+class TestOffsiteBackupAlerts(unittest.TestCase):
+    """Fresh local dumps say nothing about the copy on the NAS."""
+
+    def _offsite(self, ok: bool = True, age: float = 0.2) -> dict:
+        return {"age_hours": age, "checks": [{"name": "Vault dumps on the NAS", "ok": ok, "detail": "d"}]}
+
+    def test_good_and_never_written_are_quiet(self):
+        self.assertEqual(render._offsite_alerts(self._offsite()), [])
+        self.assertEqual(render._offsite_alerts(None), [])
+
+    def test_failed_check_is_bad(self):
+        self.assertEqual([t for t, _ in render._offsite_alerts(self._offsite(ok=False))], ["bad"])
+
+    def test_a_check_that_stopped_running_is_bad(self):
+        self.assertEqual([t for t, _ in render._offsite_alerts(self._offsite(age=5))], ["bad"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -140,6 +140,38 @@ def _backup_rows(fast: dict[str, Any]) -> str:
     return "\n".join(rows)
 
 
+#: The server checks twice an hour; older than this means it stopped checking.
+OFFSITE_CHECK_STALE_HOURS = 2
+
+
+def _offsite_alerts(offsite: dict[str, Any] | None) -> list[tuple[str, str]]:
+    if offsite is None:
+        return []
+    if offsite.get("error"):
+        return [("bad", f"backup check result {offsite['error']}")]
+    out: list[tuple[str, str]] = []
+    age = offsite.get("age_hours")
+    if age is None or age > OFFSITE_CHECK_STALE_HOURS:
+        when = "an unknown time" if age is None else f"{age:.0f} h"
+        out.append(("bad", f"backups have not been checked for {when}"))
+    for c in offsite.get("checks") or []:
+        if not c.get("ok"):
+            out.append(("bad", f"{c.get('name')}: {c.get('detail')}"))
+    if offsite.get("mail_error"):
+        out.append(("warn", f"backup alert mail could not be sent: {offsite['mail_error']}"))
+    return out
+
+
+def _offsite_rows(fast: dict[str, Any]) -> str:
+    offsite = fast.get("backups", {}).get("offsite") or {}
+    return "\n".join(
+        f'<tr><th scope="row">{e(c.get("name"))}</th>'
+        f"<td>{_chip('ok', 'good') if c.get('ok') else _chip('failed', 'bad')}</td>"
+        f"<td><small>{e(c.get('detail'))}</small></td></tr>"
+        for c in offsite.get("checks") or []
+    )
+
+
 #: A probe that timed out against a *running* container is a different fact
 #: from one that was refused. vault-ask rebuilds its whole index on start and
 #: stalls its event loop for minutes — answering 200 in its own log while every
@@ -292,6 +324,7 @@ def _attention(fast: dict[str, Any], slow: dict[str, Any]) -> list[tuple[str, st
     for db, row in (fast.get("backups", {}).get("databases") or {}).items():
         if row.get("stale"):
             out.append(("bad", f"backup of {db} is {row['age_hours']:.0f} h old"))
+    out += _offsite_alerts(fast.get("backups", {}).get("offsite"))
     orphans = fast.get("backups", {}).get("orphaned") or []
     if orphans:
         names = ", ".join(o["database"] for o in orphans)
@@ -382,6 +415,8 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
 
     backup_rows = _backup_rows(fast) or '<tr><td colspan="4" class="none">no backups found</td></tr>'
 
+    offsite_rows = _offsite_rows(fast) or '<tr><td colspan="3" class="none">no check results</td></tr>'
+
     vault_rows = _vault_rows(fast) or '<tr><td colspan="4" class="none">vault not reachable</td></tr>'
 
     test_rows = []
@@ -454,6 +489,15 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
       <thead><tr><th>database</th><th>age</th><th>size</th><th>file</th></tr></thead>
       <tbody>
 {backup_rows}
+      </tbody>
+    </table>
+  </section>
+  <section class="scroll">
+    <h2>Backup health <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
+    <table>
+      <thead><tr><th>check</th><th>result</th><th>detail</th></tr></thead>
+      <tbody>
+{offsite_rows}
       </tbody>
     </table>
   </section>

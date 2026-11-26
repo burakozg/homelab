@@ -18,7 +18,9 @@ SOURCES = ["/share/Container", "/var/lib/docker/volumes",
            "/etc/systemd/system/migration-firewall.service",
            "/etc/macvlan-shim.conf", "/etc/sysctl.d",
            "/etc/systemd/system/macvlan-shim.service",
-           "/usr/local/sbin"]
+           "/usr/local/sbin",
+           "/etc/systemd/system/backup-alert.service",
+           "/etc/systemd/system/backup-alert.timer"]
 STAGE = "/var/backups/m920q"
 KEEP_LOCAL = 2
 MAGIC = b"SQLite format 3\x00"

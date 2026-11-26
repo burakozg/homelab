@@ -1,0 +1,8 @@
+[Unit]
+Description=Check that the backups are arriving; mail if they are not
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/backup-alert
