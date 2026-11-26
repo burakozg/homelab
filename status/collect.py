@@ -213,13 +213,12 @@ def probe_extra(app: App) -> dict[str, Any]:
     return out
 
 
-def containers(host: str, port: str) -> dict[str, Any]:
+def containers(host: str, port: str, docker: str) -> dict[str, Any]:
     """Every container on the NAS in one ssh round trip.
 
     One call rather than per-app: ssh setup dominates, and the whole table is
     cheaper to fetch than three of its rows.
     """
-    docker = "/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker"
     # `|`, not `\t`: docker *inspect*'s Go template emits a literal backslash-t
     # rather than a tab (docker `ps --format` does interpret it, which is the
     # trap). No image name, id or status contains a pipe.
@@ -255,11 +254,10 @@ def containers(host: str, port: str) -> dict[str, Any]:
     return found
 
 
-def image_labels(host: str, port: str, tags: list[str]) -> dict[str, dict[str, str]]:
+def image_labels(host: str, port: str, docker: str, tags: list[str]) -> dict[str, dict[str, str]]:
     """The build labels nas_build_labels stamped, per image tag."""
     if not tags:
         return {}
-    docker = "/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker"
     script = "; ".join(
         f"printf '%s|' '{t}'; {docker} image inspect '{t}' "
         f"--format '{{{{json .Config.Labels}}}}' 2>/dev/null || echo null"
@@ -319,7 +317,7 @@ def vault_db_check(
     return {"state": "ok", "database": app.expect_vault_db}
 
 
-def container_envs(host: str, port: str, names: list[str]) -> dict[str, list[str]]:
+def container_envs(host: str, port: str, docker: str, names: list[str]) -> dict[str, list[str]]:
     """Each container's environment, for the vault-destination check.
 
     Only the variables that name a database are kept — nothing here should be
@@ -327,7 +325,6 @@ def container_envs(host: str, port: str, names: list[str]) -> dict[str, list[str
     """
     if not names:
         return {}
-    docker = "/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker"
     script = "; ".join(
         f"printf '%s|' '{n}'; {docker} inspect '{n}' "
         f"--format '{{{{join .Config.Env \",\"}}}}' 2>/dev/null || echo ''"
@@ -352,7 +349,7 @@ def shipped_config_db(app: App, host: str, port: str) -> str | None:
     """The `db:` line from the config.yaml actually on the NAS."""
     if not (app.shipped_config and app.app_dir):
         return None
-    docker = "/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker"
+    docker = registry.docker_bin(app)
     # The bind-mounted copy where there is one, otherwise the copy inside the
     # container — vault-ask bakes its config into the image, and a check that
     # skipped it would leave exactly the kind of hole this check exists to close.
@@ -445,7 +442,7 @@ def shipped_config_drift(app: App, host: str, port: str) -> dict[str, Any] | Non
     local = registry.repo_path(app) / app.shipped_config
     if not local.exists():
         return None
-    docker = "/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker"
+    docker = registry.docker_bin(app)
     probe = (
         f"if [ -r '{app.app_dir}/{app.shipped_config}' ]; then "
         f"sha256sum '{app.app_dir}/{app.shipped_config}' | cut -d' ' -f1; "
@@ -741,10 +738,11 @@ def collect_fast() -> dict[str, Any]:
     first = APPS[0]
     target = registry.ssh_target(first)
     host, port = target if target else ("", "22")
-    boxes = containers(host, port) if host else {"error": "no ssh target configured"}
+    docker = registry.docker_bin(first)
+    boxes = containers(host, port, docker) if host else {"error": "no ssh target configured"}
     tags = sorted({c.get("image") for c in boxes.values() if isinstance(c, dict) and c.get("image")})
-    labels = image_labels(host, port, tags) if host and tags else {}
-    envs = container_envs(host, port, [a.container for a in APPS]) if host else {}
+    labels = image_labels(host, port, docker, tags) if host and tags else {}
+    envs = container_envs(host, port, docker, [a.container for a in APPS]) if host else {}
 
     def one(app: App) -> tuple[str, dict[str, Any]]:
         box = boxes.get(app.container, {}) if isinstance(boxes, dict) else {}

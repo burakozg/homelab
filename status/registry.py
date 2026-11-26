@@ -352,6 +352,20 @@ def base_url(app: App) -> str | None:
     return None
 
 
+#: Where `docker` is on the deploy server when a project's config does not say.
+#: Matches deploy.lib.sh's default.
+DEFAULT_DOCKER_BIN = "/usr/bin/docker"
+
+
+def docker_bin(app: App) -> str:
+    """The docker binary on the deploy server, from the project's deploy config.
+
+    Read rather than assumed: a path written into the collector reports every
+    container as absent the day the server changes.
+    """
+    return deploy_env(app).get("NAS_DOCKER_BIN") or DEFAULT_DOCKER_BIN
+
+
 def ssh_target(app: App) -> tuple[str, str] | None:
     """(host, port) for ssh, from the project's own deploy config."""
     env = deploy_env(app)
