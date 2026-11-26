@@ -1,0 +1,29 @@
+# Home Assistant. Lives on the server at /share/Container/homeassistant-compose/
+# with a .env beside it holding HA_IP and HA_MAC; its configuration is
+# /share/Container/homeassistant. Pinned to the version that ran on the NAS;
+# change the digest to upgrade.
+name: homeassistant
+
+services:
+  homeassistant:
+    image: homeassistant/home-assistant@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2
+    container_name: home-assistant-1
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Stockholm
+    volumes:
+      - /share/Container/homeassistant:/config
+    networks:
+      lan:
+        ipv4_address: ${HA_IP:-10.0.0.2}
+        mac_address: ${HA_MAC:-02:42:0a:00:00:02}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  lan:
+    external: true
+    name: qnet-static-eth1-dc7e3a

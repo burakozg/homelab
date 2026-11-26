@@ -1,0 +1,8 @@
+[Unit]
+Description=Send vault database dumps to the NAS
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vault-dump-push

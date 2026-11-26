@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Nightly backup of the Docker server to the NAS. Runs as root on the server.
+
+  m920q-backup run              create an archive, send it, verify it arrived
+  m920q-backup list             archives held on the NAS
+  m920q-backup check            fail if the newest NAS archive is older than 26 h
+  m920q-backup restore DIR      fetch the newest archive and unpack it into DIR
+                                (never over live data), then check every database
+
+Restore also accepts an archive name:  m920q-backup restore DIR NAME
+"""
+import datetime, fcntl, glob, hashlib, os, shutil, sqlite3, subprocess, sys, tarfile, tempfile
+
+CONF = "/etc/m920q-backup.conf"
+SOURCES = ["/share/Container", "/var/lib/docker/volumes",
+           "/etc/docker/daemon.json", "/etc/network/interfaces",
+           "/etc/systemd/system/docker.service.d", "/etc/m920q-backup.conf",
+           "/etc/systemd/system/migration-firewall.service",
+           "/etc/macvlan-shim.conf", "/etc/sysctl.d",
+           "/etc/systemd/system/macvlan-shim.service",
+           "/usr/local/sbin"]
+STAGE = "/var/backups/m920q"
+KEEP_LOCAL = 2
+MAGIC = b"SQLite format 3\x00"
+# Downloaded AI models: large, and fetched again on demand.
+EXCLUDE = {"/share/Container/podcast-digest/work/models",
+           "/var/lib/docker/volumes/asr-server_speaches-models"}
+
+
+def conf():
+    values = {}
+    with open(CONF) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#"):
+                k, v = line.split("=", 1)
+                values[k] = v.strip().strip('"')
+    return values
+
+
+def ssh_cmd(*remote):
+    c = conf()
+    return ["ssh", "-i", c["BACKUP_KEY"], "-p", c.get("BACKUP_PORT", "22"),
+            "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+            "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=20",
+            "-o", "ServerAliveInterval=30", c["BACKUP_SSH"], " ".join(remote)]
+
+
+def is_sqlite(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read(16) == MAGIC
+    except FileNotFoundError:
+        return False
+
+
+def check_db(path):
+    db = sqlite3.connect(path)
+    try:
+        result = db.execute("PRAGMA quick_check").fetchone()[0]
+    except sqlite3.OperationalError as e:
+        if "no such module" not in str(e):
+            raise
+        # extension-backed tables (e.g. vector search) cannot be checked here
+        db.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        return "readable (needs an extension for a full check)"
+    finally:
+        db.close()
+    if result != "ok":
+        raise RuntimeError(f"database check failed for {path}: {result}")
+    return "ok"
+
+
+def add(tar, path, tmp):
+    info = tar.gettarinfo(path, arcname=path.lstrip("/"))
+    if info is None:                     # sockets and the like
+        return
+    if not info.isreg():
+        if info.islnk():                 # store hard links as full files
+            info.type, info.linkname, info.size = tarfile.REGTYPE, "", os.path.getsize(path)
+        else:
+            tar.addfile(info)
+            return
+    copy = os.path.join(tmp, "item")
+    if is_sqlite(path):
+        # Online backup: consistent even while the application is writing.
+        if os.path.exists(copy):
+            os.remove(copy)
+        src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=60)
+        dst = sqlite3.connect(copy)
+        src.backup(dst)
+        dst.close(); src.close()
+        print(f"  database {path}: {check_db(copy)}")
+    else:
+        shutil.copyfile(path, copy)      # a stable copy, so the size cannot change under tar
+    info.size = os.path.getsize(copy)
+    with open(copy, "rb") as f:
+        tar.addfile(info, f)
+    for extra in glob.glob(glob.escape(copy) + "*"):
+        os.remove(extra)
+
+
+def build(archive):
+    count = 0
+    with tempfile.TemporaryDirectory(dir=STAGE) as tmp, tarfile.open(archive, "w:gz", compresslevel=6) as tar:
+        for source in SOURCES:
+            if not os.path.exists(source):
+                continue
+            if os.path.isfile(source):
+                add(tar, source, tmp); count += 1
+                continue
+            def fail(err):
+                raise err
+            for root, dirs, files in os.walk(source, onerror=fail):
+                dirs[:] = sorted(d for d in dirs if os.path.join(root, d) not in EXCLUDE)
+                add(tar, root, tmp)
+                links = [d for d in dirs if os.path.islink(os.path.join(root, d))]
+                for name in sorted(files + links):
+                    path = os.path.join(root, name)
+                    base = None
+                    for suffix in ("-wal", "-shm", "-journal"):
+                        if name.endswith(suffix):
+                            base = path[: -len(suffix)]
+                    if base and is_sqlite(base):
+                        continue         # already folded into the snapshot
+                    try:
+                        add(tar, path, tmp); count += 1
+                    except FileNotFoundError:
+                        print(f"  vanished during backup, skipped: {path}")
+    return count
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def listing():
+    out = subprocess.run(ssh_cmd("list"), check=True, capture_output=True, text=True).stdout
+    return [(n, int(s)) for n, s in (line.split() for line in out.splitlines())]
+
+
+def run():
+    os.makedirs(STAGE, mode=0o700, exist_ok=True)
+    lock = open(os.path.join(STAGE, ".lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    name = datetime.datetime.now().strftime("m920q-%Y%m%d-%H%M%S.tar.gz")
+    archive = os.path.join(STAGE, name)
+    try:
+        count = build(archive)
+    except BaseException:
+        if os.path.exists(archive):
+            os.remove(archive)
+        raise
+    size = os.path.getsize(archive)
+    print(f"built {name}: {count} files, {size / 1e6:.1f} MB")
+    with open(archive, "rb") as f:
+        subprocess.run(ssh_cmd("put", name, sha256(archive)), stdin=f, check=True)
+    if (name, size) not in listing():
+        sys.exit("the archive is not listed on the NAS with the expected size")
+    print("verified on the NAS")
+    for old in sorted(glob.glob(os.path.join(STAGE, "m920q-*.tar.gz")))[:-KEEP_LOCAL]:
+        os.remove(old)
+
+
+def check():
+    items = listing()
+    if not items:
+        sys.exit("NO BACKUPS on the NAS")
+    name, size = items[-1]
+    made = datetime.datetime.strptime(name, "m920q-%Y%m%d-%H%M%S.tar.gz")
+    age = (datetime.datetime.now() - made).total_seconds() / 3600
+    print(f"{len(items)} archive(s); newest {name}, {size / 1e6:.1f} MB, {age:.1f} h old")
+    if age > 26:
+        sys.exit("STALE: the newest backup is older than 26 hours")
+
+
+def restore(target, name=None):
+    target = os.path.abspath(target)
+    if os.path.exists(target) and os.listdir(target):
+        sys.exit(f"{target} is not empty; choose a new directory")
+    items = listing()
+    if not items:
+        sys.exit("NO BACKUPS on the NAS")
+    name = name or items[-1][0]
+    size = dict(items)[name]
+    os.makedirs(target, mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target) as f:
+        subprocess.run(ssh_cmd("get", name), stdout=f, check=True)
+        f.flush()
+        if os.path.getsize(f.name) != size:
+            sys.exit("downloaded size differs from the NAS")
+        with tarfile.open(f.name) as tar:
+            tar.extractall(target, filter="fully_trusted", numeric_owner=True)
+    print(f"unpacked {name} into {target}")
+    for root, _, files in os.walk(target):
+        for n in files:
+            path = os.path.join(root, n)
+            if not os.path.islink(path) and is_sqlite(path):
+                print(f"  database {path[len(target):]}: {check_db(path)}")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    args = sys.argv[1:]
+    if args == ["run"]:
+        run()
+    elif args == ["list"]:
+        for n, s in listing():
+            print(f"{n}  {s / 1e6:.1f} MB")
+    elif args == ["check"]:
+        check()
+    elif len(args) in (2, 3) and args[0] == "restore":
+        restore(*args[1:])
+    else:
+        sys.exit(__doc__)

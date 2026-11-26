@@ -16,3 +16,9 @@ governance/deploy-out/
 # NAS jobs: real deploy values, and the rendered credentials/compose/build context
 nas-jobs/.deploy.env
 nas-jobs/deploy-out/
+
+# server -> NAS backup: real deploy values
+m920q-backup/.deploy.env
+
+# real addresses for the server setup
+server/.deploy.env

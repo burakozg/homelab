@@ -14,6 +14,14 @@
   </header>
 
   <div class="callout">
+    <b>Since 2026-11-26:</b> everything runs on a small Debian server instead of the NAS, at the same
+    LAN addresses. The NAS now only receives backups (the server nightly, and the vault dumps).
+    <code>speaches</code> transcription moved from the Mac to the server; Home Assistant and the Wyoming
+    voice services run there too and are not drawn below. In the notes further down, "NAS" describes
+    how things were at the time.
+  </div>
+
+  <div class="callout">
     <b>Since 2026-09-29:</b> two containers joined <code>homelab-internal</code>. <code>governance</code>
     serves these pages behind the login, and <code>homelab-jobs</code> took over the work that used to
     run on the Mac only while it was awake: the nightly vault backups (onto a different NAS volume),
@@ -40,7 +48,7 @@
   <div class="board">
     <svg viewBox="0 0 1780 990" role="img" aria-labelledby="d-t d-d">
       <title id="d-t">Homelab architecture diagram</title>
-      <desc id="d-d">External services above a dashed home perimeter containing a login gate, the QNAP NAS split into a macvlan zone and a private-bridge zone behind Traefik, the vault CouchDB, the Mac, and the LiveSync client devices.</desc>
+      <desc id="d-d">External services above a dashed home perimeter containing a login gate, the Docker server split into a macvlan zone and a private-bridge zone behind Traefik, the vault CouchDB, the Mac, and the LiveSync client devices.</desc>
       <defs>
         <marker id="a-cloud" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M0,1 L9,5 L0,9 z" fill="var(--cloud)"/></marker>
@@ -97,7 +105,7 @@
 
       <!-- ─── NAS ───────────────────────────────────────────── -->
       <rect x="88" y="202" width="1180" height="708" rx="9" class="zone-fill" stroke="var(--nas)" stroke-opacity=".3"/>
-      <text class="t-panel" x="112" y="232">QNAP NAS · Container Station</text>
+      <text class="t-panel" x="112" y="232">Docker server · Debian</text>
       <text class="t-meta" x="112" y="251">login gate: dnsmasq → Traefik → homelab-auth, then Host-based routing to each app</text>
 
       <!-- login-gate row -->
@@ -285,12 +293,12 @@
       <text class="t-edge" x="1262" y="232" text-anchor="middle" fill="var(--mac)">./deploy</text>
 
       <path class="flow flow-mac" d="M1210,318 H1282" marker-start="url(#a-mac)" marker-end="url(#a-mac)"/>
-      <text class="t-edge" x="1246" y="310" text-anchor="middle" fill="var(--mac)">ASR · TTS</text>
+      <text class="t-edge" x="1246" y="310" text-anchor="middle" fill="var(--mac)">TTS · LLM</text>
 
       <g>
         <rect x="1312" y="268" width="384" height="58" rx="6" class="card"/>
-        <text class="t-name" x="1330" y="293">speaches</text>
-        <text class="t-note" x="1330" y="313">Whisper transcription the NAS calls out to</text>
+        <text class="t-name" x="1330" y="293">Ollama</text>
+        <text class="t-note" x="1330" y="313">Embeddings the server calls out to</text>
       </g>
       <g>
         <rect x="1312" y="336" width="384" height="58" rx="6" class="card"/>
@@ -340,7 +348,7 @@
       <h2>Flows</h2>
       <div class="key"><i style="border-top:2px dashed var(--cloud)"></i>Outbound to the internet, always started from inside</div>
       <div class="key"><i style="border-top:2px solid var(--auth)"></i>The login gate — DNS, forwardAuth, session cookie</div>
-      <div class="key"><i style="border-top:2px solid var(--mac)"></i>LAN service call — the NAS borrows the Mac's compute</div>
+      <div class="key"><i style="border-top:2px solid var(--mac)"></i>LAN service call — the server borrows the Mac's compute</div>
       <div class="key"><i style="border-top:2px dotted var(--mac)"></i>Deploy over ssh, one contract for every repo</div>
       <div class="key"><i style="border-top:2px solid var(--vault)"></i>Vault writes and replication</div>
       <div class="key"><i style="border-top:2px solid var(--link)"></i>The one surviving app-to-app link</div>
@@ -353,7 +361,7 @@
       </div>
       <div class="rule">
         <dt>OUTBOUND RELAY</dt>
-        <dd><b>A tiny Fly.io relay is the only internet-facing piece</b> — the NAS-side worker polls it outbound for jobs and posts results the same way. Taster only; its one bearer key still drives routine phone use with no admin split to gate.</dd>
+        <dd><b>A tiny Fly.io relay is the only internet-facing piece</b> — the server-side worker polls it outbound for jobs and posts results the same way. Taster only; its one bearer key still drives routine phone use with no admin split to gate.</dd>
       </div>
       <div class="rule">
         <dt>PRIVATE-IP HTTPS</dt>

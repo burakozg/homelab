@@ -1,0 +1,39 @@
+#!/bin/bash
+# Sends vault database dumps from this server to the NAS. Safe to repeat: only
+# dumps the NAS does not have are sent. Runs as root on the server.
+#   vault-dump-push          send what is missing
+#   vault-dump-push check    fail if the NAS's newest dump of a database is old
+set -euo pipefail
+. /etc/m920q-backup.conf
+DIR=${DUMP_DIR:-/share/backups/vault-couchdb}
+NAME_RE='^(the_brain|hobby)-[0-9]{8}T[0-9]{6}Z\.json\.gz$'
+nas() {
+  ssh -i "$BACKUP_KEY" -p "${BACKUP_PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes \
+    -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 "$BACKUP_SSH" "$@"
+}
+list=$(nas dump-list </dev/null)
+rc=0
+
+if [ "${1:-}" = check ]; then
+  for db in the_brain hobby; do
+    newest=$(printf '%s\n' "$list" | awk '{print $1}' | grep "^$db-" | sort | tail -n 1 || true)
+    if [ -z "$newest" ]; then echo "$db: no dump on the NAS"; rc=1; continue; fi
+    s=${newest#"$db"-}
+    taken=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2} ${s:9:2}:${s:11:2}:${s:13:2}" +%s)
+    age=$(( ($(date +%s) - taken) / 3600 ))
+    echo "$db: newest dump on the NAS is $age h old ($newest)"
+    [ "$age" -lt 30 ] || rc=1
+  done
+  exit $rc
+fi
+
+for f in $(ls -1 "$DIR" | grep -E "$NAME_RE" | sort); do
+  size=$(stat -c %s "$DIR/$f")
+  if line=$(printf '%s\n' "$list" | grep "^$f "); then
+    [ "${line##* }" -eq "$size" ] || { echo "size differs on the NAS: $f" >&2; rc=1; }
+    continue
+  fi
+  sum=$(sha256sum "$DIR/$f" | cut -d' ' -f1)
+  nas dump-put "$f" "$sum" < "$DIR/$f" || rc=1
+done
+exit $rc

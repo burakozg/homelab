@@ -1,0 +1,60 @@
+# Wyoming voice services for Home Assistant. Lives on the server at
+# /share/Container/wyoming/ with a .env beside it holding the *_IP and *_MAC
+# values. Images are pinned to the versions that ran on the NAS.
+name: wyoming
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  piper:
+    <<: *common
+    image: lscr.io/linuxserver/piper@sha256:91ef2107add9f8292e2396595fe76f5c888d7029fe05cb697b03e34b92d863cf
+    container_name: wyoming-piper-1
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Stockholm
+      PIPER_VOICE: en_US-lessac-medium
+    volumes:
+      - ./piper:/config
+    networks:
+      lan:
+        ipv4_address: ${PIPER_IP:-10.0.0.2}
+        mac_address: ${PIPER_MAC:-02:42:0a:00:00:02}
+
+  faster-whisper:
+    <<: *common
+    image: lscr.io/linuxserver/faster-whisper@sha256:e3c60c49e27cb3af718d1540555b448fd102e92612159af1bf9101b3faa3574b
+    container_name: wyoming-faster-whisper-1
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Stockholm
+      WHISPER_MODEL: tiny
+      WHISPER_LANG: en
+    volumes:
+      - ./faster-whisper:/config
+    networks:
+      lan:
+        ipv4_address: ${WHISPER_IP:-10.0.0.3}
+        mac_address: ${WHISPER_MAC:-02:42:0a:00:00:03}
+
+  openwakeword:
+    <<: *common
+    image: rhasspy/wyoming-openwakeword@sha256:52cb1168731a1849fc28cf339c935fde58746bbabc94226668a40ef6ddf5d42b
+    container_name: wyoming-openwakeword-1
+    networks:
+      lan:
+        ipv4_address: ${WAKEWORD_IP:-10.0.0.4}
+        mac_address: ${WAKEWORD_MAC:-02:42:0a:00:00:04}
+
+networks:
+  lan:
+    external: true
+    name: qnet-static-eth1-dc7e3a

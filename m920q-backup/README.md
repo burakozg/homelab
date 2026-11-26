@@ -1,0 +1,49 @@
+# m920q-backup
+
+Nightly backup of the Docker server to the NAS.
+
+| | |
+|---|---|
+| When | 02:30 daily; a missed run happens after the next start; failures retry |
+| What | `/share/Container` (data, config, `.env`), Docker volumes, host settings |
+| Not included | Docker images, the operating system |
+| Databases | SQLite files are snapshotted with the online backup API, apps keep running |
+| Where | `NAS_BACKUP_DIR`, on a different volume from the old app folders |
+| Kept | the newest 14, and anything younger than 14 days |
+| Access | a key restricted to `receive.sh`: add, list, fetch. No shell, no overwrite |
+
+Archives are **not encrypted** and contain API keys. The folder is mode 700.
+
+```sh
+cp deploy.env.example .deploy.env   # real values
+./install.sh                        # install or update
+```
+
+On the server:
+
+```sh
+sudo systemctl start m920q-backup          # back up now
+sudo journalctl -u m920q-backup -n 50      # what happened
+sudo m920q-backup check                    # newest archive and its age
+sudo m920q-backup restore /var/tmp/r       # unpack the newest into an empty folder
+```
+
+## Restoring one app
+
+1. `sudo m920q-backup restore /var/tmp/r`
+2. Stop the app: `docker compose stop` in its folder.
+3. Move the live data folder aside (do not delete it), then
+   `sudo cp -a /var/tmp/r/share/Container/<app>/data /share/Container/<app>/data`
+4. Start it, check it, and remove `/var/tmp/r` (it holds secrets).
+
+A rebuilt server also needs the images: `./deploy` from each app's repo.
+
+## Vault database dumps
+
+The `homelab-jobs` container writes its CouchDB dumps to
+`/share/backups/vault-couchdb` on the server. `vault-dump-push.timer` sends new
+ones, twice an hour, to the `vault-couchdb` folder beside the archive folder on
+the NAS, with the same restricted key. Check what the NAS actually holds with
+`sudo vault-dump-push check` — the jobs' own status only sees the local copies.
+
+Downloaded AI model caches are left out (see `EXCLUDE` in `m920q-backup`).

@@ -1,0 +1,38 @@
+# Traefik, the homelab's reverse proxy. Lives on the server at
+# /share/Container/traefik-proxy/ with a .env (mode 600) beside it holding
+# DUCKDNS_TOKEN, TRAEFIK_LAN_IP and TRAEFIK_MAC. Its configuration
+# (traefik.yml, dynamic-config.yml, plugins) is in /share/Container/traefik.
+#
+# The container is named traefik-1 because the status collector and several
+# projects' `./deploy check` address it by that name.
+name: traefik
+
+services:
+  traefik:
+    image: traefik@sha256:8cb20d16e01a53d8d7f7696ac2f1af7d200d5c9984d226ce2299731d9eab6d6c
+    container_name: traefik-1
+    command: ["traefik"]
+    restart: unless-stopped
+    environment:
+      DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in .env}
+    volumes:
+      - /share/Container/traefik:/etc/traefik
+      - /share/Container/traefik/plugins-local:/plugins-local
+    networks:
+      qnet-static-eth1-dc7e3a:
+        ipv4_address: ${TRAEFIK_LAN_IP:-10.0.0.2}
+        mac_address: ${TRAEFIK_MAC:-02:42:0a:00:00:02}
+        # Replies to other subnets must leave by the LAN interface, not the bridge.
+        gw_priority: 1
+      homelab-internal: {}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "10"
+
+networks:
+  qnet-static-eth1-dc7e3a:
+    external: true
+  homelab-internal:
+    external: true

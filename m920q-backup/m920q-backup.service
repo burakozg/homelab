@@ -1,0 +1,14 @@
+[Unit]
+Description=Back up the Docker server to the NAS
+Wants=network-online.target
+After=network-online.target docker.service
+StartLimitIntervalSec=6h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/m920q-backup run
+Restart=on-failure
+RestartSec=15min
+Nice=10
+IOSchedulingClass=idle

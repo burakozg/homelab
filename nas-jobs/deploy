@@ -23,7 +23,7 @@ LIFECYCLE=compose
 TAG="homelab-jobs:1"
 NAS_COMPOSE="docker-compose.nas.yml"
 OUT="deploy-out"
-JOBS_BACKUP_DIR="${JOBS_BACKUP_DIR:-/share/CACHEDEV3_DATA/example/homelab-backups/vault-couchdb}"
+JOBS_BACKUP_DIR="${JOBS_BACKUP_DIR:-/share/backups/example}"
 STATUS_DIR="${HOMELAB_STATUS_DIR:-$HOME/.homelab/status}"
 # Backups older than this are called out by `check` (the jobs run daily).
 BACKUP_STALE_SECONDS=$((30 * 3600))
@@ -41,7 +41,7 @@ pick_python() {
 }
 
 do_render() {
-  [ "$JOBS_BACKUP_DIR" != "/share/CACHEDEV3_DATA/example/homelab-backups/vault-couchdb" ] \
+  [ "$JOBS_BACKUP_DIR" != "/share/backups/example" ] \
     || die "JOBS_BACKUP_DIR is still the example value. Set it in .deploy.env."
   local user
   user="$(nas_ssh 'echo "$(id -u):$(id -g)"')"

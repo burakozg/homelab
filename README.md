@@ -1,15 +1,17 @@
 # Homelab
 
 Infrastructure notes and a map of the self-hosted services running on one
-QNAP NAS (Container Station) at home. Each service below is independently
+small Docker server at home. Each service below is independently
 developed and has its own repo — this one exists because several unrelated
 projects converged on the same handful of solutions to the same handful of
 problems, and that's worth writing down once instead of many times.
 
 Almost nothing here is a deploy target: there's no shared code and no CI. It's
 a reference doc plus a directory — with one exception, [`governance/`](governance/),
-a small static site (status, architecture, models) served from the NAS behind the
-central login. It is the one thing here with a compose file of its own.
+a small static site (status, architecture, models) served behind the central
+login. The reverse proxy, voice services, Home Assistant and the server's own
+setup also keep their files here ([`traefik/`](traefik/), [`wyoming/`](wyoming/),
+[`homeassistant/`](homeassistant/), [`server/`](server/), [`m920q-backup/`](m920q-backup/)).
 
 ## Projects
 
@@ -30,29 +32,25 @@ any of them differently.)
 
 ## The platform
 
-Everything runs on a QNAP NAS via **Container Station**, as plain
-`docker compose` projects deployed over ssh. None are Container Station
-"Application" definitions any more: they show up there as *discovered* entries
-offering only Start/Restart/Stop, and Container Station keeps only the daemon and
-the macvlan network. A few things about this specific NAS
-turned out to matter enough that every project's deploy tooling ended up
-working around them the same way:
+Everything runs on one x86 mini PC with Debian and plain Docker, as
+`docker compose` projects deployed over ssh. [`server/`](server/README.md)
+describes the machine and how to rebuild it.
 
-- **`scp` and `sftp` don't work against this host's sshd** — no SFTP
-  subsystem, so both fail with `subsystem request failed on channel 0` /
-  exit 255. Every project moves files with plain `ssh host "cat > path" <
-  local-file` instead, which works everywhere because it's just command
-  execution with stdin piped through, not a file-transfer protocol.
+Until 2026-11 these ran on a QNAP NAS under Container Station. The NAS now only
+receives backups ([`m920q-backup/`](m920q-backup/README.md)). Two things
+survived the move on purpose:
+
+- **Names.** `NAS_SSH`, `nas_put`, `docker-compose.nas.yml` and the like now mean
+  *the deploy server*.
+- **Paths and addresses.** Project directories are still `/share/Container/<name>`,
+  and containers kept their LAN addresses and Docker network names.
+
+Habits worth keeping:
+
+- Deploy scripts move files with `ssh host "cat > path" < local-file` (the NAS had
+  no working `scp`; the scripts did not need changing).
   **Except for live SQLite databases** — see `nas_sqlite_get` below; copying
   one that way returns a plausible file that is silently missing data.
-- **`docker` isn't on `PATH` for non-interactive SSH sessions** — Container
-  Station only wires it in for interactive logins. Scripts address it by
-  full path (`/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker`)
-  rather than relying on resolution.
-- **Container Station's stored Application YAML is a separate copy from the
-  file in your repo** (the reason none of these are Applications now). "Recreate" re-reads what's stored in Container
-  Station, not your file — a mount added or changed in the repo has zero
-  effect until you re-paste the YAML.
 - Docker silently creates a **directory** at any bind-mount host path that
   doesn't exist yet. A deploy script that pushes config files before the
   container's first run avoids turning a typo'd path into a permanent,
@@ -61,16 +59,18 @@ working around them the same way:
 ## Networking: one shared macvlan, one static IP each
 
 Every project that needs a stable LAN address (rather than a NAT'd port
-mapping) joins the same Container Station macvlan network and claims its own
+mapping) joins the same macvlan network and claims its own
 static IP on it — the standard way to give several unrelated Docker stacks
 predictable addresses on one physical NIC without them colliding or needing
 `ports:` entries. Two things about *this* NAS's macvlan are non-obvious
-enough that they cost real debugging time across more than one project:
+enough that they cost real debugging time across more than one project
+(observed on the NAS; the first still holds on the server):
 
-- **The NAS host itself often cannot reach its own macvlan children** — a
-  property of how macvlan works, not a misconfiguration. Don't debug "NAS
-  can't reach the container" as a networking fault; check from another
-  machine on the LAN instead.
+- **The host cannot reach its own macvlan children** — a property of how macvlan
+  works. Bridge containers on the same host are affected too, so the server has a
+  shim interface (`server/files/macvlan-shim.sh`). **A new container with a LAN
+  address must be added to `CHILD_IPS` in `server/.deploy.env`**, followed by
+  `server/setup.sh`.
 - **No embedded Docker DNS on this network**, and container-to-container
   traffic between two macvlan addresses has been observed to fail outright
   even by IP. Anything that needs reliable service discovery between
@@ -118,10 +118,10 @@ IP baked into on-device firmware, with no DNS and no remote-update path, so
 that address can never go away. See that project's own docs for how its
 admin panel is still kept off the direct-IP path despite that.
 
-## Keeping the NAS off the public internet
+## Keeping the server off the public internet
 
 None of these services port-forward anything. Three different patterns
-cover "reachable when I'm not home" without ever exposing the NAS directly:
+cover "reachable when I'm not home" without ever exposing the server directly:
 
 1. **LAN-only, login-gated.** No public exposure at all — the service only
    answers on the home network, and admin actions require being logged in
@@ -134,10 +134,10 @@ cover "reachable when I'm not home" without ever exposing the NAS directly:
    also drives routine phone use with no admin/non-admin split to gate
    separately).
 2. **Outbound-only via a small cloud relay.** A tiny relay service (Fly.io)
-   is the only internet-facing piece; the NAS-side worker polls it
+   is the only internet-facing piece; the server-side worker polls it
    *outbound* for jobs and posts results back the same way, so nothing ever
    listens for inbound connections at home (Tasting Log).
-3. **Real HTTPS on a private IP.** A reverse proxy on the NAS gets a genuine
+3. **Real HTTPS on a private IP.** A reverse proxy on the server gets a genuine
    Let's Encrypt certificate via a DNS-01 challenge (proves domain
    ownership through a DNS TXT record, never an inbound connection), for a
    public DNS name that resolves to a private LAN address. Lets a
@@ -153,10 +153,10 @@ remember. A bare `./deploy` does the whole correct thing for that project.
 | verb | what it does |
 |---|---|
 | *(none)* | same as `up` |
-| `ship` | build the artefact and put it on the NAS. **Never touches containers.** |
-| `apply` | make the NAS run what was shipped (see `LIFECYCLE` below) |
+| `ship` | build the artefact and put it on the server. **Never touches containers.** |
+| `apply` | make the server run what was shipped (see `LIFECYCLE` below) |
 | `up` | `ship` then `apply` |
-| `render` | write `deploy-out/…` with real values filled in, for pasting into Container Station |
+| `render` | write `deploy-out/…` with real values filled in |
 | `check` | health-probe and report |
 | `help` | usage |
 
@@ -177,46 +177,11 @@ models coexisted, instead of asking you to remember a flag. Both have since move
 to `compose`; `station` is kept documented for anything added later that genuinely
 needs the UI to own its lifecycle.
 
-### Container Station: what it's still for
 
-An "Application" is a plain compose project too — same `docker compose` v2.29.1
-— differing only in that Container Station keeps its **own copy** of the YAML
-under `.qpkg/container-station/data/application/<name>/`, and "Recreate" re-reads
-that copy rather than the repo's file. That single fact is the source of the
-re-paste footgun documented above.
-
-Measured on this NAS, being an Application buys nothing the compose projects
-lack:
-
-| | Application | compose over ssh |
-|---|---|---|
-| Mechanism | compose 2.29.1 | compose 2.29.1 — identical |
-| Source of truth | Container Station's private copy | the file `./deploy` ships |
-| Deploy step | render → paste → click | automatic |
-| Survives a reboot | `restart: unless-stopped` | `restart: unless-stopped` — identical |
-| Resource limits | rejected in YAML; set in its UI panel | version-controlled in the tracked file |
-
-Boot survival is the usual argument for Applications and it doesn't hold: every
-container here carries `restart: unless-stopped`, which the docker daemon honours
-whoever started it. Meanwhile the resource panel Container Station forces you
-into held nothing but zeros for the digests, while Podcast Digest caps itself at
-3G *in its tracked compose file* precisely because it isn't an Application.
-
-So Container Station is kept for what only it can do — it owns the
-`qnet-static-eth1-dc7e3a` macvlan every project joins as `external: true`, runs
-the docker daemon, and lists every container under **Containers** for logs and
-start/stop. The Application wrapper is gone everywhere.
-
-A project that compose takes over gets demoted in the Applications list to a
-*discovered* entry (marked with an ⓘ), offering only Start/Restart/Stop/Inspect —
-no Recreate, and no Remove. That is the desired end state, not a problem to fix:
-the Recreate button was the footgun, and it is what disappears. Container Station's
-stored copy of the YAML is left behind under
-`.qpkg/container-station/data/application/<name>/` and is inert.
 
 ### Pin MAC addresses on the macvlan
 
-Anything with a qnet address must pin its MAC, per network (`networks.<net>.mac_address`,
+Anything with a LAN address must pin its MAC, per network (`networks.<net>.mac_address`,
 not on the service — a service-level pin lands on only one interface and picks the
 wrong one on a multi-network service). `nas_mac_for_ip` derives it, and each
 project's `./deploy` fills it in at deploy time so the value — which encodes the
@@ -243,12 +208,12 @@ Set in each repo's git-ignored `.deploy.env` (see its `deploy.env.example`):
 
 | var | meaning | default |
 |---|---|---|
-| `NAS_SSH` | ssh destination, `user@host` — **always** the NAS host account | `deploy@nas.local` |
+| `NAS_SSH` | ssh destination, `user@host` — **always** the deploy server account | `deploy@nas.local` |
 | `NAS_SSH_PORT` | | `22` |
-| `NAS_APP_DIR` | this project's directory on the NAS | per project |
-| `NAS_DOCKER_BIN` | Container Station's docker | `/share/CACHEDEV1_DATA/.qpkg/container-station/bin/docker` |
+| `NAS_APP_DIR` | this project's directory on the server | per project |
+| `NAS_DOCKER_BIN` | docker on the server | `/usr/bin/docker` |
 | `NAS_PLATFORM` | cross-build target | `linux/amd64` |
-| `APP_LAN_IP` | the **container's** address on the qnet macvlan (suffixed when a project has several: `APP_LAN_IP_NEWS`) | placeholder |
+| `APP_LAN_IP` | the **container's** address on the LAN macvlan (suffixed when a project has several: `APP_LAN_IP_NEWS`) | placeholder |
 
 **`NAS_HOST` is retired and rejected with an error.** It used to mean the ssh
 destination in two repos and a container's macvlan IP in a third, so a value
@@ -297,7 +262,7 @@ and looks like something else. `nas_get`'s non-empty check cannot catch this:
 the file is 4 KB of valid header, not zero bytes.
 
 The snapshot runs **inside the container** because it cannot run anywhere else:
-this NAS has neither `sqlite3` nor any `python` on the host. The application
+the NAS this was written for had neither `sqlite3` nor `python` on the host. The application
 images have python, and SQLite's online backup API takes a consistent snapshot
 while the application keeps writing — no stop, no downtime. Verified against
 vault-ask's live 62 MB index: integrity ok, full row counts, service
@@ -493,27 +458,22 @@ cd homelab && ./backup-vault.sh                 # the_brain -> $VAULT_BACKUP_DIR
 cd homelab && VAULT_DB=hobby ./backup-vault.sh   # hobby -> the same dir
 ```
 
-Since 2026-10-03 this runs **on the NAS**, in the `homelab-jobs` container
-([`nas-jobs/`](nas-jobs/README.md)), not from the Mac. The Mac version ran only
-while the laptop was awake, and a backup that silently skips nights is the worst
-kind. The script is unchanged in what it does — `_all_docs?include_docs=true&attachments=true`,
-gzip, verified before the file is published, 14 kept per database — but it now
-verifies by streaming (`gzip -t`, then the `total_rows` header and the closing
-`]}`) instead of parsing a 60 MB JSON in Python, which would not fit the NAS's
-memory.
+This runs in the `homelab-jobs` container ([`nas-jobs/`](nas-jobs/README.md))
+on the server, not from the Mac, which would skip nights while asleep. Dumps use
+`_all_docs?include_docs=true&attachments=true`, gzip, are verified by streaming
+(`gzip -t`, the `total_rows` header and the closing `]}`) before being published,
+and 14 are kept per database.
 
 | db | job | time |
 |---|---|---|
 | `the_brain` | `backup-the_brain` | 03:30 |
 | `hobby` | `backup-hobby` | 03:45 |
 
-Dumps land on a different NAS volume (`JOBS_BACKUP_DIR` in `nas-jobs/.deploy.env`,
-on `CACHEDEV3_DATA`) from the live CouchDB (`CACHEDEV1_DATA`). **That is a
-different filesystem, not necessarily a different physical disk** — whether the
-volumes share drives has not been checked. The Mac's old dumps in
-`~/Backups/vault-couchdb` are the only off-NAS copy; they stop growing now. If
-you want a real off-NAS copy again, pull the newest dump from the NAS on a
-schedule you control.
+Dumps are written on the server (`JOBS_BACKUP_DIR` in `nas-jobs/.deploy.env`)
+and sent to the NAS twice an hour by `vault-dump-push`
+([`m920q-backup/`](m920q-backup/README.md)). `nas-jobs/deploy check` only sees
+the server's copies; `sudo vault-dump-push check` on the server shows what the
+NAS actually holds.
 
 ```sh
 nas-jobs/deploy run backup-the_brain    # run one now
@@ -559,17 +519,17 @@ vault-doctor never touches either. Findings older than 36 h are drawn as stale.
 
 ## Is everything fine?
 
-The answer is a page on the NAS, `https://<governance host>/`, behind the same
+The answer is a page on the server, `https://<governance host>/`, behind the same
 login as the apps, plus `./status.sh` for the terminal. The work is split by
 what each side can see:
 
-- **NAS** (`homelab-jobs`, every 30 min): each app's health endpoint and
+- **Server** (`homelab-jobs`, every 30 min): each app's health endpoint and
   queues, backup ages, the vault's document counts. Anything that needs only the
   network. It renders the page itself, so the page refreshes while the Mac is
   asleep.
 - **Mac** (`com.homelab.status-fast`, every 30 min; `status-slow`, daily 04:00):
   what exists only here — container state and restart counts, how far the running
-  image is behind the repo, config drift (all via the NAS docker socket), plus
+  image is behind the repo, config drift (all via the server's docker, over ssh), plus
   test suites, unpushed work and outdated packages. Each run pushes its snapshot
   to the NAS so the page includes it.
 
@@ -586,7 +546,7 @@ kind of tool goes wrong:
 - **The Mac still does what only it can.** Tests, unpushed work, outdated
   packages and the commit a running image was built from exist nowhere else. The
   jobs container deliberately has no `docker.sock`: it would be root-equivalent
-  on the NAS to save one ssh call, so container state stays a Mac-side signal.
+  on the server to save one ssh call, so container state stays a Mac-side signal.
   The cost: while the Mac sleeps, container/revision rows go stale. The page
   shows that age in its own "container & deploy checks" cell (stale at 8 h)
   instead of letting a fresh health probe make them look current.
