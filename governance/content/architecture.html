@@ -3,7 +3,7 @@
     <div>
       <p class="eyebrow">Homelab architecture</p>
       <h1>Nothing listens inbound — now behind one login</h1>
-      <p class="sub">Nine codebases, ten running instances, a governance site and a jobs container beside them, two Obsidian vaults, and still not a single open port at home. Since September, most of the fleet moved off direct LAN addresses onto a private bridge that only Traefik can reach, gated by a new single-login service — a stricter version of the same rule, not a different one.</p>
+      <p class="sub">@@CODEBASES@@ codebases of our own and their running instances, Home Assistant with its voice services, local speech and embedding models, and two Obsidian vaults, all on one small server, with no open port at home. The NAS keeps the backups.</p>
     </div>
     <div class="stats">
       <div class="stat"><b>@@CODEBASES@@</b><span>codebases</span></div>
@@ -14,42 +14,17 @@
   </header>
 
   <div class="callout">
-    <b>Since 2026-11-26:</b> everything runs on a small Debian server instead of the NAS, at the same
-    LAN addresses. The NAS now only receives backups (the server nightly, and the vault dumps).
-    <code>speaches</code> transcription, Ollama embeddings, Kokoro speech and the container checks moved
-    from the Mac to the server (the diagram still draws some of them on the Mac); Home Assistant and the
-    Wyoming voice services run there too and are not drawn. In the notes further down, "NAS" describes
-    how things were at the time.
-  </div>
-
-  <div class="callout">
-    <b>Since 2026-09-29:</b> two containers joined <code>homelab-internal</code>. <code>governance</code>
-    serves these pages behind the login, and <code>homelab-jobs</code> took over the work that used to
-    run on the Mac only while it was awake: the nightly vault backups (onto a different NAS volume),
-    the vault doctor, and the 30-minute health probes that render the Status page. The Mac keeps what
-    only it can see — tests, git state, outdated packages, container state — and pushes it over.
-    <code>taster</code> also moved: its admin UI is now behind Traefik's login, its worker has no LAN
-    presence, and its CouchDB is the vault CouchDB itself, not a separate one.
-    Still true: only the Fly relay is reachable from the internet, and the NAS reaches out to it.
-  </div>
-
-  <div class="callout">
-    <b>Between 2026-09-04 and 2026-09-29:</b> <code>shortlist</code>
-    and <code>homelab-auth</code> shipped as new apps; <code>security-digest</code> split into two
-    running instances (<code>security-digest</code> + <code>news-digest</code>) from one codebase;
-    and five apps — <code>shortlist</code>, <code>podcast-digest</code>, <code>vault-ask</code>,
-    <code>security-digest</code>, <code>news-digest</code> — gave up their own LAN address and now sit
-    on a private Docker bridge reached only
-    through Traefik's login gate. <code>clippings-topics</code> stays on its LAN address: no browser admin surface worth gating, so no
-    reason to move it. <code>intake-digest</code> keeps its LAN address too (podcast-digest imports from it there)
-    but is also on the bridge since 2026-10-18, behind the login for its PDF upload page only.
-    <code>family-calendar</code> joined the bridge but keeps its qnet address, for its fixed-IP e-ink display.
+    <b>As of 2026-11-26:</b> every service runs on the Debian server, moved there from the NAS at the
+    same LAN addresses. Transcription, embeddings and speech moved off the Mac too. Apps on
+    <code>homelab-internal</code> are reached from a browser only through Traefik's login gate; those
+    with their own LAN address are reached directly. Only the Fly relays are reachable from the
+    internet, and the server reaches out to them.
   </div>
 
   <div class="board">
-    <svg viewBox="0 0 1780 990" role="img" aria-labelledby="d-t d-d">
+    <svg viewBox="0 0 1780 1080" role="img" aria-labelledby="d-t d-d">
       <title id="d-t">Homelab architecture diagram</title>
-      <desc id="d-d">External services above a dashed home perimeter containing a login gate, the Docker server split into a macvlan zone and a private-bridge zone behind Traefik, the vault CouchDB, the Mac, and the LiveSync client devices.</desc>
+      <desc id="d-d">External services above a dashed home perimeter containing the Docker server, with a login gate, a macvlan zone, a private-bridge zone and the databases, beside the Mac, home devices, the NAS backups and the LiveSync reading devices.</desc>
       <defs>
         <marker id="a-cloud" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M0,1 L9,5 L0,9 z" fill="var(--cloud)"/></marker>
@@ -61,286 +36,315 @@
           <path d="M0,1 L9,5 L0,9 z" fill="var(--link)"/></marker>
         <marker id="a-auth" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
           <path d="M0,1 L9,5 L0,9 z" fill="var(--auth)"/></marker>
+        <marker id="a-backup" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0,1 L9,5 L0,9 z" fill="var(--nas)"/></marker>
       </defs>
 
       <!-- ─── outside the house ─────────────────────────────── -->
       <text class="t-zone" x="60" y="16">OUTSIDE THE HOUSE</text>
-
-      <g>
-        <rect x="60" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
-        <text class="t-name" x="78" y="52">OpenRouter</text>
-        <text class="t-role" x="78" y="74">Primary LLM for every tier</text>
-        <text class="t-note" x="78" y="92">Anthropic sits in each fallback chain</text>
-      </g>
-      <g>
-        <rect x="396" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
-        <text class="t-name" x="414" y="52">Fly.io</text>
-        <text class="t-role" x="414" y="74">Two relays, polled from inside</text>
-        <text class="t-note" x="414" y="92">Tasting jobs · the shopping list PWA</text>
-      </g>
-      <g>
-        <rect x="732" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
-        <text class="t-name" x="750" y="52">Tavily</text>
-        <text class="t-role" x="750" y="74">Web search credits, metered</text>
-        <text class="t-note" x="750" y="92">shortlist + vault-ask share one key</text>
-      </g>
-      <g>
-        <rect x="1068" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
-        <text class="t-name" x="1086" y="52">Let's Encrypt</text>
-        <text class="t-role" x="1086" y="74">DNS-01 challenge</text>
-        <text class="t-note" x="1086" y="92">Real cert on a private address, no port</text>
-      </g>
-      <g>
-        <rect x="1404" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
-        <text class="t-name" x="1422" y="52">Sources</text>
-        <text class="t-role" x="1422" y="74">Podcasts · YouTube · news · retail</text>
-        <text class="t-note" x="1422" y="92">Clippings arrive through the vault</text>
-      </g>
+      <rect x="60" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
+      <text class="t-name" x="78" y="52">OpenRouter</text>
+      <text class="t-role" x="78" y="74">Primary LLM for every tier</text>
+      <text class="t-note" x="78" y="92">Anthropic sits in each fallback chain</text>
+      <rect x="396" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
+      <text class="t-name" x="414" y="52">Fly.io</text>
+      <text class="t-role" x="414" y="74">Two relays, polled from inside</text>
+      <text class="t-note" x="414" y="92">Tasting jobs · the shopping list PWA</text>
+      <rect x="732" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
+      <text class="t-name" x="750" y="52">Tavily</text>
+      <text class="t-role" x="750" y="74">Web search credits, metered</text>
+      <text class="t-note" x="750" y="92">shortlist + vault-ask share one key</text>
+      <rect x="1068" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
+      <text class="t-name" x="1086" y="52">Let's Encrypt</text>
+      <text class="t-role" x="1086" y="74">DNS-01 challenge</text>
+      <text class="t-note" x="1086" y="92">Real cert on a private address, no port</text>
+      <rect x="1404" y="24" width="316" height="90" rx="7" fill="var(--cloud-bg)" stroke="var(--cloud)" stroke-opacity=".35"/>
+      <text class="t-name" x="1422" y="52">Sources</text>
+      <text class="t-role" x="1422" y="74">Podcasts · YouTube · news · retail</text>
+      <text class="t-note" x="1422" y="92">Clippings arrive through the vault</text>
 
       <!-- ─── home perimeter ────────────────────────────────── -->
-      <rect x="60" y="156" width="1660" height="792" rx="12" class="zone-edge" stroke-dasharray="7 6" stroke-width="1.4"/>
+      <rect x="60" y="156" width="1660" height="912" rx="12" class="zone-edge" stroke-dasharray="7 6" stroke-width="1.4"/>
       <text class="t-zone" x="80" y="182">HOME LAN — NOTHING LISTENS FOR INBOUND CONNECTIONS</text>
-
       <path class="flow flow-cloud" d="M900,202 V122" marker-end="url(#a-cloud)"/>
       <text class="t-edge" x="914" y="168" fill="var(--cloud)">outbound only</text>
 
-      <!-- ─── NAS ───────────────────────────────────────────── -->
-      <rect x="88" y="202" width="1180" height="708" rx="9" class="zone-fill" stroke="var(--nas)" stroke-opacity=".3"/>
-      <text class="t-panel" x="112" y="232">Docker server · Debian</text>
+      <!-- ─── server ────────────────────────────────────────── -->
+      <rect x="88" y="202" width="1180" height="848" rx="9" class="zone-fill" stroke="var(--nas)" stroke-opacity=".3"/>
+      <text class="t-panel" x="112" y="232">Docker server · Debian · 6 cores, 16 GB</text>
       <text class="t-meta" x="112" y="251">login gate: dnsmasq → Traefik → homelab-auth, then Host-based routing to each app</text>
-
-      <!-- login-gate row -->
       <g>
-        <rect x="112" y="266" width="210" height="70" rx="7" fill="var(--auth-bg)" stroke="var(--auth)" stroke-opacity=".4"/>
-        <text class="t-name" x="128" y="292">dnsmasq</text>
-        <text class="t-note" x="128" y="310">Wildcard DNS for the cookie domain,</text>
-        <text class="t-note" x="128" y="324">set via a router DHCP override</text>
+      <rect x="112" y="266" width="210" height="70" rx="7" fill="var(--auth-bg)" stroke="var(--auth)" stroke-opacity=".4"/>
+      <text class="t-name" x="128" y="292">dnsmasq</text>
+      <text class="t-note" x="128" y="310">The LAN's DNS, with a wildcard</text>
+      <text class="t-note" x="128" y="324">for the cookie domain</text>
       </g>
       <path class="flow flow-auth" d="M322,301 H344" marker-end="url(#a-auth)"/>
       <g>
-        <rect x="346" y="266" width="210" height="70" rx="7" fill="var(--auth-bg)" stroke="var(--auth)" stroke-opacity=".4"/>
-        <text class="t-name" x="362" y="292">Traefik</text>
-        <text class="t-note" x="362" y="310">Host-based routing, one shared</text>
-        <text class="t-note" x="362" y="324">reverse proxy for every gated app</text>
+      <rect x="346" y="266" width="210" height="70" rx="7" fill="var(--auth-bg)" stroke="var(--auth)" stroke-opacity=".4"/>
+      <text class="t-name" x="362" y="292">Traefik</text>
+      <text class="t-note" x="362" y="310">Host-based routing, one shared</text>
+      <text class="t-note" x="362" y="324">reverse proxy for every gated app</text>
       </g>
-      <path class="flow flow-auth" d="M556,294 H578" marker-end="url(#a-auth)"/>
-      <path class="flow flow-auth" d="M578,310 H556" marker-end="url(#a-auth)" stroke-dasharray="3 3"/>
-      <text class="t-edge" x="567" y="289" text-anchor="middle" fill="var(--auth)">/verify</text>
-      <text class="t-edge" x="567" y="322" text-anchor="middle" fill="var(--auth)">200 / 302</text>
+      <path class="flow flow-auth" d="M556,294 H618" marker-end="url(#a-auth)"/>
+      <path class="flow flow-auth" d="M618,310 H556" marker-end="url(#a-auth)" stroke-dasharray="3 3"/>
+      <text class="t-edge" x="587" y="289" text-anchor="middle" fill="var(--auth)">/verify</text>
+      <text class="t-edge" x="587" y="322" text-anchor="middle" fill="var(--auth)">200 / 302</text>
       <g>
-        <rect x="580" y="266" width="210" height="70" rx="7" fill="var(--auth-bg)" stroke="var(--auth)" stroke-opacity=".4"/>
-        <text class="t-name" x="596" y="292">homelab-auth</text>
-        <text class="t-note" x="596" y="310">One admin account, one session</text>
-        <text class="t-note" x="596" y="324">cookie. Renders the login form.</text>
+      <rect x="620" y="266" width="210" height="70" rx="7" fill="var(--auth-bg)" stroke="var(--auth)" stroke-opacity=".4"/>
+      <text class="t-name" x="636" y="292">homelab-auth</text>
+      <text class="t-note" x="636" y="310">One admin account, one session</text>
+      <text class="t-note" x="636" y="324">cookie. Renders the login form.</text>
       </g>
       <path class="flow flow-auth" d="M451,336 V354" marker-end="url(#a-auth)"/>
+      <rect x="112" y="356" width="440" height="492" rx="8" class="zone-a" stroke="var(--line-2)"/>
+      <text class="t-zone" x="128" y="373">QNET — MACVLAN, OWN LAN ADDRESS EACH</text>
+      <rect x="576" y="356" width="668" height="492" rx="8" class="zone-b" stroke="var(--line-2)"/>
+      <text class="t-zone" x="592" y="373">HOMELAB-INTERNAL — PRIVATE BRIDGE, NO LAN ADDRESS</text>
+      <g>
+      <rect x="124" y="380" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="136" y="401">clippings-topics</text>
+      <text class="t-role" x="136" y="419">Links clippings into</text>
+      <text class="t-note" x="136" y="436">topic pages, weekly.</text>
+      <text class="t-note" x="136" y="451">Also the duplicate reaper.</text>
+      <text class="t-note" x="136" y="466">No browser surface to gate.</text>
+      </g>
+      <g>
+      <rect x="340" y="380" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="352" y="401">intake-digest ◆</text>
+      <text class="t-role" x="352" y="419">Video URL or PDF in,</text>
+      <text class="t-note" x="352" y="436">summary note out.</text>
+      <text class="t-note" x="352" y="451">Upload page behind the login.</text>
+      </g>
+      <g>
+      <rect x="124" y="496" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="136" y="517">family-cal proxy</text>
+      <text class="t-role" x="136" y="535">Caddy. Real HTTPS via</text>
+      <text class="t-note" x="136" y="552">DNS-01, for the cloud PWA's</text>
+      <text class="t-note" x="136" y="567">iframe. Reaches the backend</text>
+      <text class="t-note" x="136" y="582">by container name.</text>
+      </g>
+      <g>
+      <rect x="340" y="496" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="352" y="517">vault-ask-nextchat</text>
+      <text class="t-role" x="352" y="535">Chat UI for vault-ask.</text>
+      <text class="t-note" x="352" y="552">Calls it over their own</text>
+      <text class="t-note" x="352" y="567">private bridge.</text>
+      </g>
+      <g>
+      <rect x="124" y="612" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="136" y="633">home-assistant</text>
+      <text class="t-role" x="136" y="651">Smart home, own login.</text>
+      <text class="t-note" x="136" y="668">Uses piper and whisper</text>
+      <text class="t-note" x="136" y="683">for the voice pipeline.</text>
+      </g>
+      <g>
+      <rect x="340" y="612" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="352" y="633">wyoming piper</text>
+      <text class="t-role" x="352" y="651">Text to speech for</text>
+      <text class="t-note" x="352" y="668">Home Assistant.</text>
+      </g>
+      <g>
+      <rect x="124" y="728" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="136" y="749">wyoming whisper</text>
+      <text class="t-role" x="136" y="767">Speech to text (base)</text>
+      <text class="t-note" x="136" y="784">for Home Assistant.</text>
+      </g>
+      <g>
+      <rect x="340" y="728" width="200" height="100" rx="7" class="card"/>
+      <text class="t-name" x="352" y="749">wyoming openwakeword</text>
+      <text class="t-role" x="352" y="767">Wake word service.</text>
+      <text class="t-note" x="352" y="784">The Pi satellite detects</text>
+      <text class="t-note" x="352" y="799">its wake word locally.</text>
+      </g>
+      <g>
+      <rect x="588" y="380" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="600" y="401">shortlist</text>
+      <text class="t-role" x="600" y="419">Decision workspace: a</text>
+      <text class="t-note" x="600" y="436">research thread beside a</text>
+      <text class="t-note" x="600" y="451">living comparison doc it</text>
+      <text class="t-note" x="600" y="466">only ever proposes edits to.</text>
+      </g>
+      <g>
+      <rect x="808" y="380" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="820" y="401">podcast-digest</text>
+      <text class="t-role" x="820" y="419">Triages, transcribes and</text>
+      <text class="t-note" x="820" y="436">summarises into a weekly</text>
+      <text class="t-note" x="820" y="451">digest, then narrates it.</text>
+      <text class="t-note" x="820" y="466">Uses speaches and kokoro.</text>
+      </g>
+      <g>
+      <rect x="1028" y="380" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="1040" y="401">vault-ask</text>
+      <text class="t-role" x="1040" y="419">Answers over the vault,</text>
+      <text class="t-note" x="1040" y="436">read-only. Embeds with</text>
+      <text class="t-note" x="1040" y="451">ollama. Only /admin* is</text>
+      <text class="t-note" x="1040" y="466">gated; /chat stays open.</text>
+      </g>
+      <g>
+      <rect x="588" y="496" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="600" y="517">security-digest</text>
+      <text class="t-role" x="600" y="535">Curated security news,</text>
+      <text class="t-note" x="600" y="552">emailed on a schedule.</text>
+      <text class="t-note" x="600" y="567">/status stays open for the</text>
+      <text class="t-note" x="600" y="582">status collector to read.</text>
+      </g>
+      <g>
+      <rect x="808" y="496" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="820" y="517">news-digest</text>
+      <text class="t-role" x="820" y="535">Same codebase as security-</text>
+      <text class="t-note" x="820" y="552">digest, a second running</text>
+      <text class="t-note" x="820" y="567">instance: its own topics</text>
+      <text class="t-note" x="820" y="582">and schedule.</text>
+      </g>
+      <g>
+      <rect x="1028" y="496" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="1040" y="517">family-calendar ◆</text>
+      <text class="t-role" x="1040" y="535">Inky Frame and meal</text>
+      <text class="t-note" x="1040" y="552">planning. The display has</text>
+      <text class="t-note" x="1040" y="567">a fixed address built in.</text>
+      </g>
+      <g>
+      <rect x="588" y="612" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="600" y="633">taster</text>
+      <text class="t-role" x="600" y="651">Photo/chat tasting capture.</text>
+      <text class="t-note" x="600" y="668">Admin UI behind the login;</text>
+      <text class="t-note" x="600" y="683">the worker, on a private</text>
+      <text class="t-note" x="600" y="698">bridge, polls the Fly relay.</text>
+      </g>
+      <g>
+      <rect x="808" y="612" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="820" y="633">governance</text>
+      <text class="t-role" x="820" y="651">These pages, served by nginx.</text>
+      <text class="t-note" x="820" y="668">Status comes from homelab-</text>
+      <text class="t-note" x="820" y="683">jobs; Architecture and Models</text>
+      <text class="t-note" x="820" y="698">are pushed from the Mac.</text>
+      </g>
+      <g>
+      <rect x="1028" y="612" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="1040" y="633">homelab-jobs</text>
+      <text class="t-role" x="1040" y="651">Nightly vault backups and</text>
+      <text class="t-note" x="1040" y="668">doctor, plus 30-min health</text>
+      <text class="t-note" x="1040" y="683">probes. Writes the Status</text>
+      <text class="t-note" x="1040" y="698">page; no docker.sock.</text>
+      </g>
+      <g>
+      <rect x="588" y="728" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="600" y="749">speaches</text>
+      <text class="t-role" x="600" y="767">Speech to text for</text>
+      <text class="t-note" x="600" y="784">podcast-digest and</text>
+      <text class="t-note" x="600" y="799">intake-digest.</text>
+      </g>
+      <g>
+      <rect x="808" y="728" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="820" y="749">ollama</text>
+      <text class="t-role" x="820" y="767">Embeddings (bge-m3)</text>
+      <text class="t-note" x="820" y="784">for vault-ask.</text>
+      </g>
+      <g>
+      <rect x="1028" y="728" width="204" height="100" rx="7" class="card"/>
+      <text class="t-name" x="1040" y="749">kokoro</text>
+      <text class="t-role" x="1040" y="767">Text to speech for the</text>
+      <text class="t-note" x="1040" y="784">podcast narration.</text>
+      </g>
+      <text class="t-note" x="128" y="842">◆ on both networks</text>
 
-      <!-- two sub-zones -->
-      <rect x="112" y="356" width="440" height="376" rx="8" class="zone-a" stroke="var(--line-2)"/>
-      <text class="t-zone" x="128" y="373">QNET — MACVLAN, STATIC LAN IP EACH</text>
-      <rect x="576" y="356" width="668" height="376" rx="8" class="zone-b" stroke="var(--line-2)"/>
-      <text class="t-zone" x="592" y="373">HOMELAB-INTERNAL — PRIVATE BRIDGE, TRAEFIK-ONLY</text>
-
-      <!-- qnet cards -->
+      <!-- the one app-to-app link -->
+      <path class="flow flow-link" d="M540,430 V491 H910 V480" marker-end="url(#a-link)"/>
+      <text class="t-edge" x="725" y="488" text-anchor="middle" fill="var(--link)">hourly import over the LAN address</text>
+      <path class="flow flow-vault" d="M900,848 V878" marker-end="url(#a-vault)"/>
+      <text class="t-edge" x="912" y="867" fill="var(--vault)">vault reads and writes</text>
       <g>
-        <rect x="124" y="380" width="200" height="100" rx="7" class="card"/>
-        <text class="t-name" x="136" y="401">clippings-topics</text>
-        <text class="t-role" x="136" y="419">Links clippings into</text>
-        <text class="t-note" x="136" y="435">topic pages, weekly.</text>
-        <text class="t-note" x="136" y="450">Also the duplicate reaper.</text>
-        <text class="t-note" x="136" y="468">No browser surface to gate.</text>
+      <rect x="124" y="882" width="270" height="112" rx="7" class="card"/>
+      <text class="t-name" x="136" y="903">couchdb-podcast</text>
+      <text class="t-role" x="136" y="921">Pipeline state for podcast-digest.</text>
+      <text class="t-note" x="136" y="938">On its own private bridge,</text>
+      <text class="t-note" x="136" y="953">not on any LAN network.</text>
       </g>
-      <g>
-        <rect x="340" y="380" width="200" height="100" rx="7" class="card"/>
-        <text class="t-name" x="352" y="401">intake-digest</text>
-        <text class="t-role" x="352" y="419">Video URL in, timestamped</text>
-        <text class="t-note" x="352" y="435">summary note out. Exports</text>
-        <text class="t-note" x="352" y="450">finished summaries hourly.</text>
-      </g>
-      <g>
-        <rect x="124" y="496" width="200" height="100" rx="7" class="card"/>
-        <text class="t-name" x="136" y="517">family-cal proxy</text>
-        <text class="t-role" x="136" y="535">Caddy. Real HTTPS via</text>
-        <text class="t-note" x="136" y="551">DNS-01, for the cloud PWA's</text>
-        <text class="t-note" x="136" y="566">iframe. Reaches the backend</text>
-        <text class="t-note" x="136" y="581">by container name, not IP.</text>
-      </g>
-      <g>
-        <rect x="340" y="496" width="200" height="100" rx="7" class="card"/>
-        <text class="t-name" x="352" y="517">vault-ask-nextchat</text>
-        <text class="t-role" x="352" y="535">The chat UI sidecar for</text>
-        <text class="t-note" x="352" y="551">vault-ask. Browser-facing</text>
-        <text class="t-note" x="352" y="566">only here, on the LAN; it</text>
-        <text class="t-note" x="352" y="581">calls vault-ask over a bridge.</text>
-      </g>
-      <text class="t-note" x="128" y="634">Also on qnet, drawn below: the vault CouchDB</text>
-      <text class="t-note" x="128" y="649">(container taster-couchdb) — LiveSync clients</text>
-      <text class="t-note" x="128" y="664">sync against its LAN address.</text>
-
-      <!-- homelab-internal cards -->
-      <g>
-        <rect x="588" y="380" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="600" y="401">shortlist</text>
-        <text class="t-role" x="600" y="419">Decision workspace: a</text>
-        <text class="t-note" x="600" y="435">research thread beside a</text>
-        <text class="t-note" x="600" y="450">living comparison doc it</text>
-        <text class="t-note" x="600" y="465">only ever proposes edits to.</text>
-      </g>
-      <g>
-        <rect x="808" y="380" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="820" y="401">podcast-digest</text>
-        <text class="t-role" x="820" y="419">Triages, transcribes,</text>
-        <text class="t-note" x="820" y="435">summarises into a weekly</text>
-        <text class="t-note" x="820" y="450">digest. Its own admin-key</text>
-        <text class="t-note" x="820" y="465">check is gone — Traefik is it.</text>
-      </g>
-      <g>
-        <rect x="1028" y="380" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="1040" y="401">vault-ask</text>
-        <text class="t-role" x="1040" y="419">Answers over the vault,</text>
-        <text class="t-note" x="1040" y="435">read-only. + a nextchat UI</text>
-        <text class="t-note" x="1040" y="450">sidecar. Only /admin* is</text>
-        <text class="t-note" x="1040" y="465">gated — /chat stays open.</text>
-      </g>
-      <g>
-        <rect x="588" y="496" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="600" y="517">security-digest</text>
-        <text class="t-role" x="600" y="535">Curated security news,</text>
-        <text class="t-note" x="600" y="550">emailed on a schedule.</text>
-        <text class="t-note" x="600" y="565">/status stays open for the</text>
-        <text class="t-note" x="600" y="580">status collector to read.</text>
-      </g>
-      <g>
-        <rect x="808" y="496" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="820" y="517">news-digest</text>
-        <text class="t-role" x="820" y="535">Same codebase as security-</text>
-        <text class="t-note" x="820" y="550">digest, a second running</text>
-        <text class="t-note" x="820" y="565">instance — its own topics,</text>
-        <text class="t-note" x="820" y="580">its own schedule.</text>
-      </g>
-      <g>
-        <rect x="1028" y="496" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="1040" y="517">family-calendar</text>
-        <text class="t-role" x="1040" y="535">backend — Inky Frame, meal</text>
-        <text class="t-note" x="1040" y="551">planning. On both networks:</text>
-        <text class="t-note" x="1040" y="566">the display has a fixed IP</text>
-        <text class="t-note" x="1040" y="581">baked in, no DNS possible.</text>
-      </g>
-      <g>
-        <rect x="588" y="612" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="600" y="633">taster</text>
-        <text class="t-role" x="600" y="651">Photo/chat tasting capture.</text>
-        <text class="t-note" x="600" y="667">Admin UI behind the login;</text>
-        <text class="t-note" x="600" y="682">worker on a private bridge,</text>
-        <text class="t-note" x="600" y="697">polls the Fly relay outbound.</text>
-      </g>
-      <g>
-        <rect x="808" y="612" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="820" y="633">governance</text>
-        <text class="t-role" x="820" y="651">These pages, served by nginx.</text>
-        <text class="t-note" x="820" y="667">Status comes from homelab-</text>
-        <text class="t-note" x="820" y="682">jobs; Architecture and Models</text>
-        <text class="t-note" x="820" y="697">are pushed from the Mac.</text>
-      </g>
-      <g>
-        <rect x="1028" y="612" width="204" height="100" rx="7" class="card"/>
-        <text class="t-name" x="1040" y="633">homelab-jobs</text>
-        <text class="t-role" x="1040" y="651">Nightly vault backups and</text>
-        <text class="t-note" x="1040" y="667">doctor, plus 30-min health</text>
-        <text class="t-note" x="1040" y="682">probes. Writes the Status</text>
-        <text class="t-note" x="1040" y="697">page; no docker.sock.</text>
-      </g>
-
-      <!-- the one app-to-app link, now crossing the two sub-zones -->
-      <path class="flow flow-link" d="M540,430 V488 H910 V478" marker-end="url(#a-link)"/>
-      <text class="t-edge" x="725" y="502" text-anchor="middle" fill="var(--link)">hourly import, by intake-digest's qnet IP — the host routes it there</text>
-
-      <!-- the Mac pushes its source-side checks to homelab-jobs -->
-      <path class="flow flow-mac" d="M1312,501 H1278 V662 H1234" marker-end="url(#a-mac)"/>
-      <text class="t-edge" x="1272" y="580" text-anchor="end" fill="var(--mac)">checks</text>
-
-      <!-- vault write flow -->
-      <path class="flow flow-vault" d="M900,732 V764" marker-end="url(#a-vault)"/>
-      <text class="t-edge" x="912" y="752" fill="var(--vault)">vault writes — most apps above</text>
-
-      <!-- data row -->
-      <g>
-        <rect x="124" y="772" width="270" height="112" rx="7" class="card"/>
-        <text class="t-name" x="140" y="798">couchdb-podcast</text>
-        <text class="t-role" x="140" y="816">Pipeline state for podcast-digest.</text>
-        <text class="t-note" x="140" y="834">On its own private bridge —</text>
-        <text class="t-note" x="140" y="848">not on any LAN network.</text>
-        <text class="t-meta" x="140" y="870">private</text>
-      </g>
-      <g>
-        <rect x="410" y="772" width="822" height="112" rx="7" fill="var(--vault-bg)" stroke="var(--vault)" stroke-opacity=".4"/>
-        <text class="t-name" x="426" y="798">vault CouchDB</text>
-        <text class="t-note" x="426" y="816">One server — the taster-couchdb container, on qnet for LiveSync and on taster's bridge — two databases, one CORS config.</text>
-        <rect x="426" y="828" width="390" height="46" rx="6" fill="var(--panel)" stroke="var(--line)"/>
-        <text class="t-name" x="438" y="848" style="font-size:11.5px">the_brain</text>
-        <text class="t-note" x="438" y="864">security vault · 5 writers</text>
-        <rect x="826" y="828" width="390" height="46" rx="6" fill="var(--panel)" stroke="var(--line)"/>
-        <text class="t-name" x="838" y="848" style="font-size:11.5px">hobby</text>
-        <text class="t-note" x="838" y="864">taster · family-calendar</text>
-        <text class="t-meta" x="1216" y="798" text-anchor="end">backed up nightly by homelab-jobs</text>
-      </g>
+      <rect x="410" y="882" width="822" height="112" rx="7" fill="var(--vault-bg)" stroke="var(--vault)" stroke-opacity=".4"/>
+      <text class="t-name" x="426" y="908">vault CouchDB</text>
+      <text class="t-note" x="426" y="926">Container taster-couchdb: on qnet for apps and LiveSync, and on taster's bridge. Two databases, one CORS config.</text>
+      <rect x="426" y="938" width="390" height="46" rx="6" fill="var(--panel)" stroke="var(--line)"/>
+      <text class="t-name" x="438" y="958" style="font-size:11.5px">the_brain</text>
+      <text class="t-note" x="438" y="974">security vault · 5 writers</text>
+      <rect x="826" y="938" width="390" height="46" rx="6" fill="var(--panel)" stroke="var(--line)"/>
+      <text class="t-name" x="838" y="958" style="font-size:11.5px">hobby</text>
+      <text class="t-note" x="838" y="974">taster · family-calendar</text>
+      <text class="t-meta" x="1216" y="908" text-anchor="end">dumped nightly by homelab-jobs</text>
+      <text class="t-meta" x="112" y="1028">On the host: nightly backup · vault dump transfer · backup alerts by email · container checks every 30 min</text>
 
       <!-- ─── Mac ───────────────────────────────────────────── -->
-      <rect x="1288" y="202" width="432" height="346" rx="9" class="zone-fill" stroke="var(--mac)" stroke-opacity=".3"/>
+      <rect x="1288" y="202" width="432" height="280" rx="9" class="zone-fill" stroke="var(--mac)" stroke-opacity=".3"/>
       <text class="t-panel" x="1312" y="232">The Mac</text>
-      <text class="t-meta" x="1312" y="251">where the heavy compute and every deploy starts</text>
+      <text class="t-meta" x="1312" y="251">where code, tests and every deploy start</text>
+      <g>
+      <rect x="1312" y="268" width="384" height="58" rx="7" class="card"/>
+      <text class="t-name" x="1324" y="289">./deploy</text>
+      <text class="t-note" x="1324" y="309">Builds images and ships them to the server over ssh</text>
+      </g>
+      <g>
+      <rect x="1312" y="336" width="384" height="58" rx="7" class="card"/>
+      <text class="t-name" x="1324" y="357">Obsidian · vault-sync</text>
+      <text class="t-note" x="1324" y="377">Mirrors each repo's docs into the vault</text>
+      </g>
+      <g>
+      <rect x="1312" y="404" width="384" height="58" rx="7" class="card"/>
+      <text class="t-name" x="1324" y="425">status.sh</text>
+      <text class="t-note" x="1324" y="445">Tests, git state and outdated packages</text>
+      </g>
+      <path class="flow flow-deploy" d="M1288,297 H1272" marker-end="url(#a-mac)"/>
+      <path class="flow flow-mac" d="M1288,433 H1260 V662 H1236" marker-end="url(#a-mac)"/>
+      <text class="t-edge" x="1254" y="600" text-anchor="end" fill="var(--mac)">checks</text>
 
-      <path class="flow flow-deploy" d="M1288,240 H1236" marker-end="url(#a-mac)"/>
-      <text class="t-edge" x="1262" y="232" text-anchor="middle" fill="var(--mac)">./deploy</text>
-
-      <path class="flow flow-mac" d="M1210,318 H1282" marker-start="url(#a-mac)" marker-end="url(#a-mac)"/>
-      <text class="t-edge" x="1246" y="310" text-anchor="middle" fill="var(--mac)">TTS · LLM</text>
-
+      <!-- ─── home devices ──────────────────────────────────── -->
+      <rect x="1288" y="498" width="432" height="170" rx="9" class="zone-fill" stroke="var(--link)" stroke-opacity=".3"/>
+      <text class="t-panel" x="1312" y="528">Home devices</text>
+      <text class="t-meta" x="1312" y="547">talk to the server over the LAN</text>
       <g>
-        <rect x="1312" y="268" width="384" height="58" rx="6" class="card"/>
-        <text class="t-name" x="1330" y="293">Ollama</text>
-        <text class="t-note" x="1330" y="313">Moved to the server 2026-11-26</text>
+      <rect x="1312" y="564" width="184" height="84" rx="7" class="card"/>
+      <text class="t-name" x="1324" y="585">Pi satellite</text>
+      <text class="t-note" x="1324" y="605">Voice, with Home</text>
+      <text class="t-note" x="1324" y="620">Assistant</text>
       </g>
       <g>
-        <rect x="1312" y="336" width="384" height="58" rx="6" class="card"/>
-        <text class="t-name" x="1330" y="361">Kokoro</text>
-        <text class="t-note" x="1330" y="381">Moved to the server 2026-11-26</text>
-      </g>
-      <g>
-        <rect x="1312" y="404" width="384" height="58" rx="6" class="card"/>
-        <text class="t-name" x="1330" y="429">Obsidian · vault-sync</text>
-        <text class="t-note" x="1330" y="449">Mirrors each repo's docs into the vault</text>
-      </g>
-      <g>
-        <rect x="1312" y="472" width="384" height="58" rx="6" class="card"/>
-        <text class="t-name" x="1330" y="497">status.sh</text>
-        <text class="t-note" x="1330" y="517">Tests, git, packages, container state — what only the Mac sees</text>
+      <rect x="1512" y="564" width="184" height="84" rx="7" class="card"/>
+      <text class="t-name" x="1524" y="585">Inky Frame</text>
+      <text class="t-note" x="1524" y="605">E-ink calendar, from</text>
+      <text class="t-note" x="1524" y="620">family-calendar</text>
       </g>
 
-      <!-- ─── devices ───────────────────────────────────────── -->
-      <g transform="translate(0,228)">
-      <rect x="1288" y="512" width="432" height="186" rx="9" class="zone-fill" stroke="var(--vault)" stroke-opacity=".3"/>
-      <text class="t-panel" x="1312" y="542">Reading devices</text>
-      <text class="t-meta" x="1312" y="561">LiveSync only — iCloud was dropped 2026-09-01</text>
+      <!-- ─── NAS ───────────────────────────────────────────── -->
+      <rect x="1288" y="684" width="432" height="176" rx="9" class="zone-fill" stroke="var(--nas)" stroke-opacity=".3"/>
+      <text class="t-panel" x="1312" y="714">NAS</text>
+      <text class="t-meta" x="1312" y="733">backups only; its old containers are stopped</text>
+      <g>
+      <rect x="1312" y="750" width="184" height="84" rx="7" class="card"/>
+      <text class="t-name" x="1324" y="771">server archive</text>
+      <text class="t-note" x="1324" y="791">Nightly 02:30:</text>
+      <text class="t-note" x="1324" y="806">data and settings</text>
+      </g>
+      <g>
+      <rect x="1512" y="750" width="184" height="84" rx="7" class="card"/>
+      <text class="t-name" x="1524" y="771">vault dumps</text>
+      <text class="t-note" x="1524" y="791">Both databases,</text>
+      <text class="t-note" x="1524" y="806">sent when new</text>
+      </g>
+      <path class="flow flow-backup" d="M1268,792 H1282" marker-end="url(#a-backup)"/>
 
-      <path class="flow flow-vault" d="M1234,602 H1282" marker-start="url(#a-vault)" marker-end="url(#a-vault)"/>
-      <text class="t-edge" x="1258" y="594" text-anchor="middle" fill="var(--vault)">LiveSync</text>
-
-      <g>
-        <rect x="1312" y="578" width="120" height="48" rx="6" class="card"/>
-        <text class="t-name" x="1328" y="607" style="font-size:12.5px">Mac</text>
-      </g>
-      <g>
-        <rect x="1444" y="578" width="120" height="48" rx="6" class="card"/>
-        <text class="t-name" x="1460" y="607" style="font-size:12.5px">iPhone</text>
-      </g>
-      <g>
-        <rect x="1576" y="578" width="120" height="48" rx="6" class="card"/>
-        <text class="t-name" x="1592" y="607" style="font-size:12.5px">iPad</text>
-      </g>
-      <text class="t-note" x="1312" y="652">One sync channel on every device. Two of them</text>
-      <text class="t-note" x="1312" y="670">racing is what created 54 duplicate notes.</text>
-      </g>
+      <!-- ─── reading devices ───────────────────────────────── -->
+      <rect x="1288" y="876" width="432" height="174" rx="9" class="zone-fill" stroke="var(--vault)" stroke-opacity=".3"/>
+      <text class="t-panel" x="1312" y="906">Reading devices</text>
+      <text class="t-meta" x="1312" y="925">Obsidian over LiveSync</text>
+      <rect x="1312" y="940" width="120" height="48" rx="6" class="card"/>
+      <text class="t-name" x="1328" y="969" style="font-size:12.5px">Mac</text>
+      <rect x="1444" y="940" width="120" height="48" rx="6" class="card"/>
+      <text class="t-name" x="1460" y="969" style="font-size:12.5px">iPhone</text>
+      <rect x="1576" y="940" width="120" height="48" rx="6" class="card"/>
+      <text class="t-name" x="1592" y="969" style="font-size:12.5px">iPad</text>
+      <text class="t-note" x="1312" y="1014">One sync channel on every device. Two of them</text>
+      <text class="t-note" x="1312" y="1032">racing is what created 54 duplicate notes.</text>
+      <path class="flow flow-vault" d="M1234,960 H1282" marker-start="url(#a-vault)" marker-end="url(#a-vault)"/>
+      <text class="t-edge" x="1260" y="1012" text-anchor="middle" fill="var(--vault)">LiveSync</text>
     </svg>
   </div>
 
@@ -349,8 +353,9 @@
       <h2>Flows</h2>
       <div class="key"><i style="border-top:2px dashed var(--cloud)"></i>Outbound to the internet, always started from inside</div>
       <div class="key"><i style="border-top:2px solid var(--auth)"></i>The login gate — DNS, forwardAuth, session cookie</div>
-      <div class="key"><i style="border-top:2px solid var(--mac)"></i>LAN service call — the server borrows the Mac's compute</div>
+      <div class="key"><i style="border-top:2px solid var(--mac)"></i>Source checks sent from the Mac</div>
       <div class="key"><i style="border-top:2px dotted var(--mac)"></i>Deploy over ssh, one contract for every repo</div>
+      <div class="key"><i style="border-top:2px solid var(--nas)"></i>Backups from the server to the NAS</div>
       <div class="key"><i style="border-top:2px solid var(--vault)"></i>Vault writes and replication</div>
       <div class="key"><i style="border-top:2px solid var(--link)"></i>The one surviving app-to-app link</div>
     </div>
