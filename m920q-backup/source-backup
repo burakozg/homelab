@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Copies the source code to the NAS, beside the server backups. Runs on the Mac.
+
+  source-backup CONFIG.json
+
+Every git repository directly under the projects folder goes as a bundle (all
+branches), with its uncommitted and untracked files. Git-ignored files are never
+taken, and files that look like secrets are left out. The new copy is uploaded
+beside the old one and replaces it only after its checksums match on the NAS.
+"""
+import fnmatch, hashlib, json, os, shlex, subprocess, sys, tarfile, tempfile, time
+from pathlib import Path
+
+SECRET_PATTERNS = ["*.env", ".env*", "*.pem", "*.key", "*.p12", "id_rsa*", "id_ed25519*", "*_rsa"]
+
+
+def is_secret(path):
+    name = os.path.basename(path)
+    if name.endswith(".example"):
+        return False
+    return any(fnmatch.fnmatch(name, p) for p in SECRET_PATTERNS)
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True,
+                          capture_output=True, timeout=300).stdout
+
+
+def repositories(projects, skip):
+    return sorted(p for p in Path(projects).iterdir()
+                  if p.name not in skip and (p / ".git").exists())
+
+
+def changed_files(repo):
+    """Modified, staged and untracked (not ignored) files that still exist."""
+    out = git(repo, "ls-files", "-z", "--others", "--exclude-standard")
+    if git(repo, "for-each-ref", "--count=1"):
+        out += git(repo, "diff", "-z", "--name-only", "--diff-filter=d", "HEAD")
+    names = {n for n in out.decode("utf-8", "surrogateescape").split("\0") if n}
+    return sorted(n for n in names if os.path.lexists(repo / n))
+
+
+def tar_files(archive, base, names):
+    def no_secrets(info):
+        return None if not info.isdir() and is_secret(info.name) else info
+    with tarfile.open(archive, "w:gz") as tar:
+        for name in names:
+            tar.add(base / name, arcname=name, filter=no_secrets)
+
+
+def build(projects, stage, skip, extra):
+    projects, stage = Path(projects), Path(stage)
+    (stage / "repos").mkdir()
+    (stage / "local-files").mkdir()
+    notes = []
+    repos = repositories(projects, skip)
+    if not repos:
+        sys.exit(f"no git repositories found in {projects}")
+    for repo in repos:
+        if git(repo, "for-each-ref", "--count=1"):
+            bundle = stage / "repos" / f"{repo.name}.bundle"
+            git(repo, "bundle", "create", str(bundle), "--all")
+            git(repo, "bundle", "verify", str(bundle))
+        else:
+            notes.append(f"{repo.name}: no commits yet, files only")
+        names = changed_files(repo)
+        notes += [f"{repo.name}: left out {n}" for n in names if is_secret(n)]
+        names = [n for n in names if not is_secret(n)]
+        if names:
+            tar_files(stage / "local-files" / f"{repo.name}-uncommitted.tar.gz", repo, names)
+    for item in extra:
+        if (projects / item).exists():
+            tar_files(stage / "local-files" / (item.replace("/", "_") + ".tar.gz"), projects, [item])
+        else:
+            notes.append(f"{item}: not found")
+    made = int(time.time())
+    (stage / "MADE").write_text(f"{made}\n")
+    (stage / "README.txt").write_text(
+        f"Source code copy made {time.strftime('%F %R', time.localtime(made))} from the Mac, "
+        "refreshed daily.\n\n"
+        "repos/<name>.bundle        all branches:  git clone <name>.bundle <name>\n"
+        "local-files/*-uncommitted  changed or new files not yet committed\n"
+        "local-files/ (others)      folders that are not git repositories\n\n"
+        "Not included: git-ignored files, secrets (.env, keys), nested repositories.\n"
+        + ("\n" + "\n".join(notes) + "\n" if notes else ""))
+    files = sorted(p for p in stage.rglob("*") if p.is_file())
+    (stage / "SHA256SUMS").write_text("".join(
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  ./{p.relative_to(stage)}\n" for p in files))
+    return len(repos), notes
+
+
+def remote_script(target):
+    """Unpack stdin beside TARGET, verify, then swap. The old copy survives any failure."""
+    t = shlex.quote(target)
+    return (f"set -e; T={t}; rm -rf \"$T.new\"; mkdir \"$T.new\"; tar -C \"$T.new\" -xf -; "
+            "(cd \"$T.new\" && sha256sum -c SHA256SUMS >/dev/null); "
+            "chmod 755 \"$T.new\"; rm -rf \"$T.old\"; "
+            "if [ -e \"$T\" ]; then [ -f \"$T/SHA256SUMS\" ]; mv \"$T\" \"$T.old\"; fi; "
+            "mv \"$T.new\" \"$T\"; rm -rf \"$T.old\"")
+
+
+def upload(stage, conf):
+    target = conf["target"]
+    if not (target.startswith("/") and target.endswith("/source")):
+        sys.exit(f"refusing to replace {target!r}: the folder must be called 'source'")
+    with tempfile.TemporaryFile() as f:
+        with tarfile.open(fileobj=f, mode="w", format=tarfile.GNU_FORMAT) as tar:   # NAS tar
+            for child in sorted(Path(stage).iterdir()):
+                tar.add(child, arcname=child.name)
+        f.seek(0)
+        subprocess.run(["ssh", "-p", str(conf["port"]), "-o", "BatchMode=yes",
+                        "-o", "ConnectTimeout=30", "-o", "ServerAliveInterval=30",
+                        conf["ssh"], remote_script(target)], stdin=f, check=True, timeout=900)
+
+
+def main(config):
+    conf = json.loads(Path(config).read_text())
+    print(time.strftime("%F %R"), "source backup")
+    with tempfile.TemporaryDirectory() as stage:
+        count, notes = build(conf["projects"], stage, conf.get("skip", []), conf.get("extra", []))
+        for note in notes:
+            print("  " + note)
+        for attempt in (1, 2, 3):
+            try:
+                upload(stage, conf)
+                break
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+                print(f"  upload attempt {attempt} failed: {type(e).__name__}")
+                if attempt == 3:
+                    sys.exit("could not copy to the NAS")
+                time.sleep(300)
+    print(f"  copied {count} repositories to the NAS, checksums match")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    main(sys.argv[1])

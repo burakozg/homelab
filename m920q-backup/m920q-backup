@@ -4,6 +4,7 @@
   m920q-backup run              create an archive, send it, verify it arrived
   m920q-backup list             archives held on the NAS
   m920q-backup check            fail if the newest NAS archive is older than 26 h
+  m920q-backup check-source     fail if the Mac's source copy is older than 72 h
   m920q-backup restore DIR      fetch the newest archive and unpack it into DIR
                                 (never over live data), then check every database
 
@@ -23,6 +24,7 @@ SOURCES = ["/share/Container", "/var/lib/docker/volumes",
            "/etc/systemd/system/backup-alert.timer"]
 STAGE = "/var/backups/m920q"
 KEEP_LOCAL = 2
+SOURCE_MAX_HOURS = 72   # daily from a Mac, which may be away for a while
 MAGIC = b"SQLite format 3\x00"
 # Downloaded AI models: large, and fetched again on demand.
 EXCLUDE = {"/share/Container/podcast-digest/work/models",
@@ -181,6 +183,14 @@ def check():
         sys.exit("STALE: the newest backup is older than 26 hours")
 
 
+def check_source():
+    out = subprocess.run(ssh_cmd("source-made"), check=True, capture_output=True, text=True).stdout
+    age = (datetime.datetime.now().timestamp() - int(out.strip())) / 3600
+    print(f"source code copy on the NAS is {age:.0f} h old")
+    if age > SOURCE_MAX_HOURS:
+        sys.exit(f"STALE: the source code copy is older than {SOURCE_MAX_HOURS} hours")
+
+
 def restore(target, name=None):
     target = os.path.abspath(target)
     if os.path.exists(target) and os.listdir(target):
@@ -216,6 +226,8 @@ if __name__ == "__main__":
             print(f"{n}  {s / 1e6:.1f} MB")
     elif args == ["check"]:
         check()
+    elif args == ["check-source"]:
+        check_source()
     elif len(args) in (2, 3) and args[0] == "restore":
         restore(*args[1:])
     else:

@@ -24,6 +24,7 @@ REPEAT_SECONDS = 23 * 3600 + 1800
 COMMANDS = [
     ("Server archive on the NAS", ["/usr/local/sbin/m920q-backup", "check"]),
     ("Vault dumps on the NAS", ["/usr/local/sbin/vault-dump-push", "check"]),
+    ("Source code copy on the NAS", ["/usr/local/sbin/m920q-backup", "check-source"]),
 ]
 UNITS = [
     ("Last nightly backup run", "m920q-backup.service"),
@@ -93,7 +94,8 @@ def compose(kind, results):
                      for r in results)
     body += ("\n\nOn the server:\n"
              "  sudo journalctl -u m920q-backup -u vault-dump-push -n 60\n"
-             "  sudo m920q-backup check && sudo vault-dump-push check\n")
+             "  sudo m920q-backup check && sudo vault-dump-push check\n"
+             "Source code copy: on the Mac, ~/Library/Logs/source-backup.log\n")
     return subject, body
 
 

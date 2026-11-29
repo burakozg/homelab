@@ -46,10 +46,22 @@ ones, twice an hour, to the `vault-couchdb` folder beside the archive folder on
 the NAS, with the same restricted key. Check what the NAS actually holds with
 `sudo vault-dump-push check` — the jobs' own status only sees the local copies.
 
+## Source code copy
+
+`./install-source-backup.sh` (on the Mac) installs a launch agent that runs daily
+at 12:00, or on wake, and at login. It writes the `source` folder beside the
+archive folder on the NAS: a bundle of every git repository directly under the
+projects folder, uncommitted files, and the paths in `SOURCE_EXTRA`. Git-ignored
+files and secret-looking files are left out; bundles carry the full history, so
+they hold whatever was ever committed. Only the latest copy is kept. Log:
+`~/Library/Logs/source-backup.log`. Re-run the installer after changing the
+script or settings. Remove with
+`launchctl bootout gui/$(id -u)/local.homelab.source-backup` and delete the plist.
+
 ## Alerts
 
-`backup-alert.timer` runs at :20 and :50 and checks four things: the newest
-archive on the NAS (26 h), the newest vault dumps on the NAS (30 h), and whether
+`backup-alert.timer` runs at :20 and :50 and checks five things: the newest
+archive on the NAS (26 h), the newest vault dumps on the NAS (30 h), the source code copy (72 h), and whether
 the last backup run and dump transfer succeeded. A problem seen twice in a row is
 mailed, repeated daily while it lasts, and followed by a mail on recovery. The
 results appear on the status page, which also flags a check that stopped running.

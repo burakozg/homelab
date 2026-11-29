@@ -2,7 +2,8 @@
 # Runs on the NAS as the forced command of the backup key. That key can do only
 # what is listed here: add a new archive, list them, fetch one. It cannot open a
 # shell, overwrite an archive, or delete one directly. It also accepts the vault
-# database dumps, into the sibling folder ../vault-couchdb.
+# database dumps, into the sibling folder ../vault-couchdb, and tells the age
+# of the source code copy in ../source.
 #   usage in authorized_keys:  command="/path/receive.sh",restrict ssh-ed25519 ...
 set -eu
 umask 077
@@ -76,6 +77,10 @@ case "${1:-}" in
     for f in $(ls -1 | grep -xE "(the_brain|hobby)-$STAMP" | sort); do
       echo "$f $(wc -c < "$f")"
     done
+    ;;
+  source-made)
+    # when the Mac last copied the source code here (see source-backup)
+    cat "$DIR/../source/MADE"
     ;;
   *) die "command not allowed" ;;
 esac
