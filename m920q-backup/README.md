@@ -58,11 +58,30 @@ they hold whatever was ever committed. Only the latest copy is kept. Log:
 script or settings. Remove with
 `launchctl bootout gui/$(id -u)/local.homelab.source-backup` and delete the plist.
 
+## Raspberry Pi backup
+
+With `PI_SSH` set, `install.sh` also adds a weekly backup of the Pi voice
+satellite (Sundays 04:30, retried hourly while the Pi is unreachable). The server
+fetches a file-level archive and stores it in the `rhasspy` folder beside the
+archive folder on the NAS, where the newest 8 are kept. It is not a disk image;
+restore steps are inside it (`info/RESTORE.txt`). It is **not encrypted** and
+holds the Wi-Fi password, password hashes, SSH keys and Bluetooth pairings.
+
+The server's key for the Pi can only run `pi-backup-stream` (as root), and only
+from the server's address. If the Pi's address or host key changes, update
+`PI_SSH` and run `./install.sh` again.
+
+```sh
+sudo systemctl start rhasspy-backup            # back up now
+sudo rhasspy-backup list                       # what the NAS holds
+sudo rhasspy-backup fetch NAME /var/tmp/NAME   # download one
+```
+
 ## Alerts
 
-`backup-alert.timer` runs at :20 and :50 and checks five things: the newest
-archive on the NAS (26 h), the newest vault dumps on the NAS (30 h), the source code copy (72 h), and whether
-the last backup run and dump transfer succeeded. A problem seen twice in a row is
+`backup-alert.timer` runs at :20 and :50 and checks these: the newest
+archive on the NAS (26 h), the newest vault dumps on the NAS (30 h), the source code copy (72 h), the newest Pi
+backup (204 h, if configured), and whether the last backup runs succeeded. A problem seen twice in a row is
 mailed, repeated daily while it lasts, and followed by a mail on recovery. The
 results appear on the status page, which also flags a check that stopped running.
 

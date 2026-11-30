@@ -32,6 +32,11 @@ UNITS = [
 ]
 
 
+# Only when a Raspberry Pi backup is configured (PI_SSH in CONF).
+PI_COMMANDS = [("Pi backup on the NAS", ["/usr/local/sbin/rhasspy-backup", "check"])]
+PI_UNITS = [("Last weekly Pi backup run", "rhasspy-backup.service")]
+
+
 def read_env(path):
     values = {}
     with open(path) as f:
@@ -60,9 +65,20 @@ def unit_result(name, unit):
             "detail": result or "unknown"}
 
 
+def configured(path=CONF):
+    """The commands and units to check on this server."""
+    try:
+        pi = bool(read_env(path).get("PI_SSH"))
+    except OSError:
+        pi = False
+    return (COMMANDS + (PI_COMMANDS if pi else []),
+            UNITS + (PI_UNITS if pi else []))
+
+
 def checks():
-    return ([run_command(n, c) for n, c in COMMANDS]
-            + [unit_result(n, u) for n, u in UNITS])
+    commands, units = configured()
+    return ([run_command(n, c) for n, c in commands]
+            + [unit_result(n, u) for n, u in units])
 
 
 def decide(state, ok, now):
@@ -95,6 +111,7 @@ def compose(kind, results):
     body += ("\n\nOn the server:\n"
              "  sudo journalctl -u m920q-backup -u vault-dump-push -n 60\n"
              "  sudo m920q-backup check && sudo vault-dump-push check\n"
+             "Pi backup: sudo journalctl -u rhasspy-backup -n 40; sudo rhasspy-backup check\n"
              "Source code copy: on the Mac, ~/Library/Logs/source-backup.log\n")
     return subject, body
 

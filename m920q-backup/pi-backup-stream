@@ -1,0 +1,57 @@
+#!/bin/bash
+# Runs as root on the Raspberry Pi, as the forced command of the server's backup
+# key: writes a file-level backup (tar.gz) to standard output. Takes no input.
+set -euo pipefail
+umask 077
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+USER_NAME=${SUDO_USER:-rhasspy}
+H=$(getent passwd "$USER_NAME" | cut -d: -f6)
+H=${H#/}
+W=$(mktemp -d /var/tmp/pi-backup.XXXXXX)
+trap 'rm -rf -- "${W:?}"' EXIT
+mkdir "$W/info"
+
+dpkg --get-selections > "$W/info/dpkg-selections.txt"
+apt-mark showmanual > "$W/info/apt-manual.txt"
+{ cat /etc/os-release; uname -a; tr -d '\0' </proc/device-tree/model; echo; } > "$W/info/system.txt"
+systemctl list-unit-files --state=enabled --no-pager > "$W/info/enabled-units.txt"
+# version lists of the Python environments, which are not copied
+for venv in "/$H/wyoming-satellite/.venv" "/$H/openwakeword-venv"; do
+  [ -x "$venv/bin/python3" ] || continue
+  n=$(basename "$(dirname "$venv")")-$(basename "$venv")
+  runuser -u "$USER_NAME" -- "$venv/bin/python3" -m pip freeze > "$W/info/pip-$n.txt" 2>/dev/null || true
+done
+if [ -d "/$H/wyoming-satellite/.git" ]; then
+  runuser -u "$USER_NAME" -- git -C "/$H/wyoming-satellite" log -1 --format='%H %cd' > "$W/info/satellite-commit.txt" || true
+fi
+
+cat > "$W/info/RESTORE.txt" <<'R'
+File-level backup of the Raspberry Pi voice satellite. Not a disk image.
+
+1. Install Raspberry Pi OS (Debian 12, 64-bit), the same user name, network and SSH.
+2. Unpack into an empty folder, never straight over /:
+     mkdir r && sudo tar -xzpf rhasspy-*.tar.gz -C r
+3. apt install the packages needed from info/apt-manual.txt (includes bluez-alsa-utils).
+4. Copy back what you need: the home folder, etc/asound.conf, etc/bluetooth/main.conf,
+   etc/systemd/system/ (units and *.d), etc/systemd/logind.conf.d/, usr/local/bin/,
+   usr/local/sbin/, var/lib/bluetooth/ (pairings; same Pi only, otherwise pair again).
+   Do NOT copy all of etc/ over a new system (fstab, passwd and shadow differ).
+5. Python environments are not included. Recreate: cd ~/wyoming-satellite && script/setup
+   (versions in info/pip-*.txt).
+6. systemctl daemon-reload; enable wyoming-satellite bluetooth bluealsa bluealsa-aplay.
+   Turn off Wi-Fi power saving:
+     nmcli connection modify preconfigured 802-11-wireless.powersave 2
+R
+
+paths=()
+for p in etc "$H" usr/local/bin usr/local/sbin var/lib/bluetooth var/lib/systemd/rfkill \
+         boot/firmware/config.txt boot/firmware/cmdline.txt; do
+  [ -e "/$p" ] && paths+=("$p")
+done
+rc=0
+tar -czpf - \
+  --exclude="$H/.cache" --exclude="$H/openwakeword-venv" --exclude="$H/wyoming-satellite/.venv" \
+  --exclude="$H/*.deb" --exclude="$H/*.tar.gz" --exclude="$H/.bash_history" --exclude='__pycache__' \
+  -C / "${paths[@]}" -C "$W" info || rc=$?
+# 1 means a file changed while it was read; anything higher is a real failure
+[ "$rc" -le 1 ]

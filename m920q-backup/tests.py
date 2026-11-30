@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for backup-alert's mailing decision and for source-backup."""
-import importlib.machinery, importlib.util, subprocess, tarfile, tempfile, unittest
+"""Tests for backup-alert, source-backup and the NAS receiver's Pi commands."""
+import gzip, hashlib, importlib.machinery, importlib.util, os, shutil, subprocess, tarfile, tempfile, unittest
 from pathlib import Path
 
 _loader = importlib.machinery.SourceFileLoader("backup_alert", str(Path(__file__).with_name("backup-alert")))
@@ -74,6 +74,41 @@ class TestSourceBackup(unittest.TestCase):
     def test_only_a_folder_called_source_is_replaced(self):
         with self.assertRaises(SystemExit):
             source.upload("/nonexistent", {"target": "/share/backups"})
+
+
+class TestPiBackup(unittest.TestCase):
+    def test_checked_only_when_configured(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp, "conf")
+            conf.write_text("BACKUP_SSH=a@b\n")
+            self.assertNotIn("rhasspy", str(alert.configured(str(conf))))
+            conf.write_text("PI_SSH=user@pi.local\n")
+            self.assertIn("rhasspy-backup.service", str(alert.configured(str(conf))))
+
+    def test_receiver_stores_checks_and_prunes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp, "m920q")
+            base.mkdir()
+            shutil.copy(Path(__file__).with_name("receive.sh"), base / "receive.sh")
+
+            def receive(command, data=b""):
+                return subprocess.run(["sh", str(base / "receive.sh")], input=data, capture_output=True,
+                                      env={**os.environ, "SSH_ORIGINAL_COMMAND": command})
+
+            data = gzip.compress(b"x")
+            digest = hashlib.sha256(data).hexdigest()
+            self.assertEqual(receive("pi-list").stdout, b"")
+            names = [f"rhasspy-202601{d:02}-043000.tar.gz" for d in range(1, 11)]
+            for name in names:
+                self.assertEqual(receive(f"pi-put {name} {digest}", data).returncode, 0)
+            listed = [l.split()[0] for l in receive("pi-list").stdout.decode().splitlines()]
+            self.assertEqual(listed, names[-8:])
+            self.assertEqual(receive(f"pi-get {names[-1]}").stdout, data)
+            # no overwrite, no bad checksum, no path tricks
+            self.assertNotEqual(receive(f"pi-put {names[-1]} {digest}", data).returncode, 0)
+            self.assertNotEqual(receive(f"pi-put rhasspy-20260201-043000.tar.gz {'0' * 64}", data).returncode, 0)
+            self.assertNotEqual(receive("pi-get ../m920q/receive.sh").returncode, 0)
+            self.assertEqual(len(list(Path(tmp, "rhasspy").iterdir())), 8)
 
 
 if __name__ == "__main__":

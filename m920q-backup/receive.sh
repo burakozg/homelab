@@ -3,7 +3,8 @@
 # what is listed here: add a new archive, list them, fetch one. It cannot open a
 # shell, overwrite an archive, or delete one directly. It also accepts the vault
 # database dumps, into the sibling folder ../vault-couchdb, and tells the age
-# of the source code copy in ../source.
+# of the source code copy in ../source, and the Raspberry Pi backups into
+# ../rhasspy (the newest PI_KEEP are kept).
 #   usage in authorized_keys:  command="/path/receive.sh",restrict ssh-ed25519 ...
 set -eu
 umask 077
@@ -11,6 +12,9 @@ DIR=$(dirname "$0")
 KEEP=14   # an archive is pruned only if it is beyond the newest KEEP *and* older than KEEP days
 
 DUMPS=$DIR/../vault-couchdb
+PI=$DIR/../rhasspy
+PI_KEEP=8
+PI_NAME='rhasspy-[0-9]{8}-[0-9]{6}\.tar\.gz'
 STAMP='[0-9]{8}T[0-9]{6}Z\.json\.gz'
 
 die() { echo "receive: $*" >&2; exit 1; }
@@ -77,6 +81,37 @@ case "${1:-}" in
     for f in $(ls -1 | grep -xE "(the_brain|hobby)-$STAMP" | sort); do
       echo "$f $(wc -c < "$f")"
     done
+    ;;
+  pi-put)
+    [ $# -eq 3 ] || die "usage: pi-put NAME SHA256"
+    printf '%s\n' "$2" | grep -qxE "$PI_NAME" || die "bad backup name"
+    mkdir -p "$PI"
+    [ ! -e "$PI/$2" ] || die "already exists: $2"
+    part="$PI/.$2.$$.part"
+    trap 'rm -f -- "${part:?}"' EXIT
+    cat > "$part"
+    got=$(sha256sum < "$part" | awk '{print $1}')
+    [ "$got" = "$3" ] || die "checksum mismatch"
+    gzip -t "$part" || die "not a valid gzip file"
+    mv "$part" "$PI/$2"
+    n=0
+    for f in $(cd "$PI" && ls -1 | grep -xE "$PI_NAME" | sort -r); do
+      n=$((n + 1))
+      [ "$n" -le "$PI_KEEP" ] || rm -f -- "${PI:?}/${f:?}" "${PI:?}/${f:?}.sha256"
+    done
+    echo "stored $2"
+    ;;
+  pi-list)
+    [ -d "$PI" ] || exit 0
+    cd "$PI"
+    for f in $(ls -1 | grep -xE "$PI_NAME" | sort); do
+      echo "$f $(wc -c < "$f" | tr -d ' ')"
+    done
+    ;;
+  pi-get)
+    [ $# -eq 2 ] || die "usage: pi-get NAME"
+    printf '%s\n' "$2" | grep -qxE "$PI_NAME" || die "bad backup name"
+    cat "$PI/$2"
     ;;
   source-made)
     # when the Mac last copied the source code here (see source-backup)

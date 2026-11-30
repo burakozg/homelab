@@ -1,0 +1,67 @@
+#!/bin/bash
+# Weekly backup of the Raspberry Pi to the NAS. Runs as root on the server.
+#   rhasspy-backup run               fetch from the Pi, check, send to the NAS
+#   rhasspy-backup list              backups held on the NAS
+#   rhasspy-backup check             fail if the newest one is older than 8.5 days
+#   rhasspy-backup fetch NAME FILE   download one backup (never over a file)
+set -euo pipefail
+umask 077
+. "${BACKUP_CONF:-/etc/m920q-backup.conf}"
+STAGE=${PI_STAGE:-/var/backups/pi}
+NAME_RE='^rhasspy-[0-9]{8}-[0-9]{6}\.tar\.gz$'
+MAX_HOURS=204
+
+nas() {
+  ssh -i "$BACKUP_KEY" -p "${BACKUP_PORT:-22}" -o BatchMode=yes -o IdentitiesOnly=yes \
+    -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 "$BACKUP_SSH" "$@"
+}
+# The Pi runs its backup program whatever is asked of it.
+pi() {
+  ssh -T -i "$PI_KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+    -o UserKnownHostsFile="$PI_KNOWN_HOSTS" -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+    "$PI_SSH" </dev/null
+}
+die() { echo "rhasspy-backup: $*" >&2; exit 1; }
+
+case "${1:-}" in
+  run)
+    [ -n "${PI_SSH:-}" ] || die "PI_SSH is not configured"
+    mkdir -p "$STAGE"
+    work=$(mktemp -d "$STAGE/run.XXXXXX")
+    trap 'rm -rf -- "${work:?}"' EXIT
+    name=rhasspy-$(date +%Y%m%d-%H%M%S).tar.gz
+    pi > "$work/$name" || die "could not fetch the backup from the Pi"
+    tar -tzf "$work/$name" > "$work/list" || die "the archive from the Pi is damaged"
+    for f in info/RESTORE.txt etc/hostname; do
+      grep -qxF "$f" "$work/list" || die "the archive lacks $f"
+    done
+    sum=$(sha256sum "$work/$name" | cut -d' ' -f1)
+    size=$(wc -c < "$work/$name" | tr -d ' ')
+    nas pi-put "$name" "$sum" < "$work/$name"
+    nas pi-list </dev/null | grep -qxF "$name $size" || die "not listed on the NAS with the expected size"
+    echo "verified on the NAS: $name, $size bytes, $(wc -l < "$work/list" | tr -d ' ') entries"
+    ;;
+  list) nas pi-list </dev/null ;;
+  check)
+    list=$(nas pi-list </dev/null)
+    newest=$(printf '%s\n' "$list" | awk '{print $1}' | grep -E "$NAME_RE" | sort | tail -n 1 || true)
+    [ -n "$newest" ] || die "NO Pi backup on the NAS"
+    s=${newest#rhasspy-}
+    taken=$(date -d "${s:0:4}-${s:4:2}-${s:6:2} ${s:9:2}:${s:11:2}:${s:13:2}" +%s)
+    age=$(( ($(date +%s) - taken) / 3600 ))
+    echo "newest Pi backup on the NAS is $age h old ($newest)"
+    [ "$age" -lt "$MAX_HOURS" ] || die "STALE: older than $MAX_HOURS hours"
+    ;;
+  fetch)
+    [ $# -eq 3 ] || die "usage: fetch NAME FILE"
+    [ ! -e "$3" ] || die "already exists: $3"
+    # downloaded beside the target, and given its name only once it checks out
+    part=$(mktemp "$3.XXXXXX")
+    trap 'rm -f -- "${part:?}"' EXIT
+    nas pi-get "$2" </dev/null > "$part" || die "download failed"
+    gzip -t "$part" || die "the download is damaged"
+    mv -n "$part" "$3"
+    echo "saved $3"
+    ;;
+  *) sed -n '2,6p' "$0" >&2; exit 2 ;;
+esac
