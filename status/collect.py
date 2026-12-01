@@ -407,6 +407,7 @@ def deployed_revision(
     container: dict[str, Any],
     labels: dict[str, Any],
     source: dict[str, Any] | None = None,
+    stamped_file: str | None = None,
 ) -> dict[str, Any]:
     """How far the running image is from the repo's HEAD.
 
@@ -416,7 +417,7 @@ def deployed_revision(
     """
     repo = source.get("repo", {}) if source is not None else repo_state(app)
     tag = (container or {}).get("image")
-    stamped = (labels.get(tag) or {}).get("org.opencontainers.image.revision")
+    stamped = (labels.get(tag) or {}).get("org.opencontainers.image.revision") or stamped_file
     if not stamped:
         return {"state": "unknown", "reason": "image predates build labels — redeploy to enable"}
     dirty_build = stamped.endswith("-dirty")
@@ -444,6 +445,28 @@ def deployed_revision(
         "commits_ahead": ahead,
         "built_from_dirty_tree": dirty_build,
     }
+
+
+def read_revision_file(app: App, host: str, port: str) -> str | None:
+    """The revision a project's ./deploy recorded beside its shipped source."""
+    if not app.revision_file or not app.app_dir:
+        return None
+    rc, out = _run(_remote(host, port, f"cat '{app.app_dir}/{app.revision_file}'"), timeout=SSH_TIMEOUT)
+    value = out.strip().splitlines()[0].strip() if rc == 0 and out.strip() else ""
+    return value if re.fullmatch(r"[0-9a-f]{40}(-dirty)?", value) else None
+
+
+def local_config_head_sha(app: App) -> str | None:
+    """sha256 of the shipped config as last committed (not the working copy)."""
+    if not app.shipped_config:
+        return None
+    path = registry.repo_path(app)
+    try:
+        blob = subprocess.run(["git", "-C", str(path), "show", f"HEAD:{app.shipped_config}"],
+                              capture_output=True, timeout=30, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return hashlib.sha256(blob).hexdigest()
 
 
 def local_config_sha(app: App) -> str | None:
@@ -484,7 +507,13 @@ def shipped_config_drift(
     remote = out.strip().splitlines()[0] if rc == 0 and out.strip() else None
     if not remote:
         return {"state": "unknown", "reason": "not readable on the NAS or in the container"}
-    return {"state": "in-sync" if mine == remote else "drifted"}
+    if mine == remote:
+        return {"state": "in-sync"}
+    # The repo's copy differs from the server's. If the server still holds the
+    # committed version, nobody edited it there: the change is local and has
+    # simply not been deployed yet.
+    head = source.get("config_sha_head") if source is not None else local_config_head_sha(app)
+    return {"state": "local-change" if remote == head else "drifted"}
 
 
 def backups() -> dict[str, Any]:
@@ -800,7 +829,9 @@ def collect_fast() -> dict[str, Any]:
         source = None if manifest is None else (manifest.get("apps") or {}).get(app.name, {})
         return app.name, {
             "container": box or {"state": "absent"},
-            "revision": deployed_revision(app, box, labels, source),
+            "revision": deployed_revision(
+                app, box, labels, source, read_revision_file(app, host, port) if host else None
+            ),
             "repo": repo_state(app) if source is None else source.get("repo", {"tracked": False}),
             "config": shipped_config_drift(app, host, port, source) if host else None,
             "vault_db": vault_db_check(
@@ -830,6 +861,7 @@ def collect_source() -> dict[str, Any]:
             "repo": repo_state(app),
             "history": history.split() if rc == 0 else [],
             "config_sha": local_config_sha(app),
+            "config_sha_head": local_config_head_sha(app),
         }
     return {"collected_at": now(), "apps": apps}
 

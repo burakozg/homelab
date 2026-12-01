@@ -72,6 +72,10 @@ class App:
     #: so they aren't computed and reported twice for one codebase — container
     #: identity, health and vault-destination checks still run independently.
     codebase_of: str | None = None
+    #: File in `app_dir` holding the deployed source's revision, for an app whose
+    #: source is shipped as files (bind-mounted) rather than baked into an image,
+    #: so the image carries no revision label. Written by that project's ./deploy.
+    revision_file: str | None = None
 
 
 APPS: tuple[App, ...] = (
@@ -193,6 +197,7 @@ APPS: tuple[App, ...] = (
         health="/healthz",
         app_dir="/share/Container/family-calendar",
         shipped_config=None,
+        revision_file="REVISION",
     ),
     App(
         name="clippings-topics",

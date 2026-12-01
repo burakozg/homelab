@@ -93,6 +93,8 @@ def _app_rows(fast: dict[str, Any]) -> str:
         cfg = a.get("config") or {}
         if cfg.get("state") == "drifted":
             flags.append(_chip("config edited on NAS", "bad"))
+        elif cfg.get("state") == "local-change":
+            flags.append(_chip("config changed here, not deployed", "warn"))
         vdb = a.get("vault_db") or {}
         if vdb.get("state") == "wrong":
             flags.append(_chip("wrong vault db", "bad"))

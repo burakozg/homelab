@@ -321,6 +321,24 @@ class TestServerSideChecks(unittest.TestCase):
         out = collect.deployed_revision(collect.APPS[0], {"image": "img"}, self.LABELS, {})
         self.assertEqual(out["state"], "unknown")
 
+    def test_revision_file_stands_in_when_the_image_has_no_label(self) -> None:
+        app = collect.App(name="x", repo="x", container="x", revision_file="REVISION")
+        source = {"repo": {"head": "d" * 40}, "history": ["d" * 40, "c" * 40]}
+        out = collect.deployed_revision(app, {"image": "none"}, {}, source, "c" * 40)
+        self.assertEqual((out["state"], out["commits_ahead"]), ("behind", 1))
+        self.assertEqual(collect.deployed_revision(app, {"image": "none"}, {}, source, "d" * 40)["state"], "in-sync")
+        self.assertEqual(collect.deployed_revision(app, {"image": "none"}, {}, source, None)["state"], "unknown")
+
+    def test_a_local_config_edit_is_not_blamed_on_the_server(self) -> None:
+        app = collect.App(name="x", repo="x", container="x", app_dir="/a")
+        def drift(mine: str, head: str, remote: str) -> str:
+            source = {"config_sha": mine, "config_sha_head": head}
+            with mock.patch.object(collect, "_run", return_value=(0, remote + "\n")):
+                return collect.shipped_config_drift(app, "h", "22", source)["state"]
+        self.assertEqual(drift("new", "old", "old"), "local-change")
+        self.assertEqual(drift("new", "old", "other"), "drifted")
+        self.assertEqual(drift("same", "same", "same"), "in-sync")
+
     def test_commands_run_here_on_the_server_and_over_ssh_elsewhere(self) -> None:
         with mock.patch.object(collect, "LOCAL", True):
             self.assertEqual(collect._remote("local", "", "docker ps"), ["sh", "-c", "docker ps"])
