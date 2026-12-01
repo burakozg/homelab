@@ -15,6 +15,7 @@ dpkg --get-selections > "$W/info/dpkg-selections.txt"
 apt-mark showmanual > "$W/info/apt-manual.txt"
 { cat /etc/os-release; uname -a; tr -d '\0' </proc/device-tree/model; echo; } > "$W/info/system.txt"
 systemctl list-unit-files --state=enabled --no-pager > "$W/info/enabled-units.txt"
+{ /usr/local/bin/shairport-sync -V; /usr/local/bin/nqptp -V; } > "$W/info/airplay.txt" 2>&1 || true
 # version lists of the Python environments, which are not copied
 for venv in "/$H/wyoming-satellite/.venv" "/$H/openwakeword-venv"; do
   [ -x "$venv/bin/python3" ] || continue
@@ -31,16 +32,22 @@ File-level backup of the Raspberry Pi voice satellite. Not a disk image.
 1. Install Raspberry Pi OS (Debian 12, 64-bit), the same user name, network and SSH.
 2. Unpack into an empty folder, never straight over /:
      mkdir r && sudo tar -xzpf rhasspy-*.tar.gz -C r
-3. apt install the packages needed from info/apt-manual.txt (includes bluez-alsa-utils).
-4. Copy back what you need: the home folder, etc/asound.conf, etc/bluetooth/main.conf,
+3. apt install the packages needed from info/apt-manual.txt (AirPlay: see step 7).
+4. Copy back what you need: the home folder, etc/asound.conf, etc/shairport-sync.conf,
    etc/systemd/system/ (units and *.d), etc/systemd/logind.conf.d/, usr/local/bin/,
-   usr/local/sbin/, var/lib/bluetooth/ (pairings; same Pi only, otherwise pair again).
+   usr/local/sbin/.
    Do NOT copy all of etc/ over a new system (fstab, passwd and shadow differ).
 5. Python environments are not included. Recreate: cd ~/wyoming-satellite && script/setup
    (versions in info/pip-*.txt).
-6. systemctl daemon-reload; enable wyoming-satellite bluetooth bluealsa bluealsa-aplay.
+6. systemctl daemon-reload; enable wyoming-satellite.
    Turn off Wi-Fi power saving:
      nmcli connection modify preconfigured 802-11-wireless.powersave 2
+7. AirPlay 2 is built from source, not installed with apt: build and install nqptp,
+   then shairport-sync (github.com/mikebrady, versions in info/airplay.txt), following
+   BUILD.md; configure with --sysconfdir=/etc --with-alsa --with-soxr --with-avahi
+   --with-ssl=openssl --with-systemd-startup --with-airplay-2.
+   Then restore etc/shairport-sync.conf and the override in etc/systemd/system/, and
+   enable nqptp and shairport-sync. ~/duck.sh lowers AirPlay during voice use.
 R
 
 paths=()
@@ -50,7 +57,7 @@ for p in etc "$H" usr/local/bin usr/local/sbin var/lib/bluetooth var/lib/systemd
 done
 rc=0
 tar -czpf - \
-  --exclude="$H/.cache" --exclude="$H/openwakeword-venv" --exclude="$H/wyoming-satellite/.venv" \
+  --exclude="$H/.cache" --exclude="$H/openwakeword-venv" --exclude="$H/src" --exclude="$H/wyoming-satellite/.venv" \
   --exclude="$H/*.deb" --exclude="$H/*.tar.gz" --exclude="$H/.bash_history" --exclude='__pycache__' \
   -C / "${paths[@]}" -C "$W" info || rc=$?
 # 1 means a file changed while it was read; anything higher is a real failure
