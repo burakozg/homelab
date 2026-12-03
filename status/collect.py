@@ -146,6 +146,7 @@ def _get_json(
     headers = {"X-API-Key": key} if key else {}
     if host_header:
         headers["Host"] = host_header
+        headers[registry.PROBE_HEADER[0]] = registry.PROBE_HEADER[1]
     req = urllib.request.Request(url, headers=headers)
     err = "unknown"
     # One retry for connection-level failures only. The macvlan LAN-IP targets
@@ -186,7 +187,7 @@ def probe_health(app: App) -> dict[str, Any]:
     if not url:
         return {"probed": False, "reason": "no HTTP surface — container state is the signal"}
     key = registry.app_env(app).get(app.auth_var) if app.auth_var else None
-    body, err = _get_json(url + app.health, key=key, host_header=app.traefik_host)
+    body, err = _get_json(url + app.health, key=key, host_header=registry.probe_host(app))
     if err:
         return {"probed": True, "ok": False, "error": err}
     body = body or {}
@@ -217,7 +218,7 @@ def probe_extra(app: App) -> dict[str, Any]:
     key = registry.app_env(app).get(app.auth_var) if app.auth_var else None
     out: dict[str, Any] = {}
     for label, path in app.extra.items():
-        body, err = _get_json(url + path, key=key, host_header=app.traefik_host)
+        body, err = _get_json(url + path, key=key, host_header=registry.probe_host(app))
         out[label] = body if err is None else {"error": err}
     return out
 

@@ -30,6 +30,13 @@ MAGIC = b"SQLite format 3\x00"
 EXCLUDE = {"/share/Container/podcast-digest/work/models",
            "/var/lib/docker/volumes/asr-server_speaches-models",
            "/var/lib/docker/volumes/ai_ollama-models"}
+# Downloaded Piper voices (*.onnx, ~1.3 GB): Piper fetches a voice again the
+# first time it is used. The small .json files beside them are kept.
+EXCLUDE_FILES = [("/share/Container/wyoming/piper", ".onnx")]
+
+
+def excluded_file(path):
+    return any(path.startswith(d + "/") and path.endswith(ext) for d, ext in EXCLUDE_FILES)
 
 
 def conf():
@@ -118,6 +125,7 @@ def build(archive):
                 raise err
             for root, dirs, files in os.walk(source, onerror=fail):
                 dirs[:] = sorted(d for d in dirs if os.path.join(root, d) not in EXCLUDE)
+                files = [n for n in files if not excluded_file(os.path.join(root, n))]
                 add(tar, root, tmp)
                 links = [d for d in dirs if os.path.islink(os.path.join(root, d))]
                 for name in sorted(files + links):

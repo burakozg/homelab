@@ -339,6 +339,29 @@ class TestServerSideChecks(unittest.TestCase):
         self.assertEqual(drift("new", "old", "other"), "drifted")
         self.assertEqual(drift("same", "same", "same"), "in-sync")
 
+    def test_probe_host_comes_from_the_domain_setting_not_the_code(self) -> None:
+        app = next(a for a in collect.APPS if a.traefik_host)
+        with mock.patch.object(registry, "read_env", return_value={"HOMELAB_DOMAIN": "lab.example.com"}):
+            self.assertEqual(registry.probe_host(app), f"{app.traefik_host}.lab.example.com")
+        with mock.patch.object(registry, "read_env", return_value={}):
+            self.assertIsNone(registry.probe_host(app))
+        self.assertNotIn(".zou", (Path(__file__).resolve().parent / "registry.py").read_text(encoding="utf-8"))
+
+    def test_probes_carry_the_probe_header_so_http_is_not_redirected(self) -> None:
+        seen = {}
+        class Resp:
+            status = 200
+            def read(self): return b"{}"
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake(req, timeout=None):
+            seen.update({k.lower(): v for k, v in req.header_items()})
+            return Resp()
+        with mock.patch.object(collect.urllib.request, "urlopen", fake):
+            collect._get_json("http://traefik:80/healthz", host_header="app.lab.example.com")
+        self.assertEqual(seen.get("host"), "app.lab.example.com")
+        self.assertEqual(seen.get(registry.PROBE_HEADER[0].lower()), "1")
+
     def test_commands_run_here_on_the_server_and_over_ssh_elsewhere(self) -> None:
         with mock.patch.object(collect, "LOCAL", True):
             self.assertEqual(collect._remote("local", "", "docker ps"), ["sh", "-c", "docker ps"])

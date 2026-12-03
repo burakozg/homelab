@@ -40,6 +40,17 @@ class TestDecide(unittest.TestCase):
         self.assertIn("FAILED  B: old", body)
 
 
+class TestBackupExclusions(unittest.TestCase):
+    def test_piper_voices_are_left_out_but_their_settings_are_kept(self) -> None:
+        backup = importlib.machinery.SourceFileLoader(
+            "m920q_backup", str(Path(__file__).with_name("m920q-backup"))).load_module()
+        base = "/share/Container/wyoming/piper"
+        self.assertTrue(backup.excluded_file(base + "/en_US-amy-low.onnx"))
+        self.assertFalse(backup.excluded_file(base + "/en_US-amy-low.onnx.json"))
+        self.assertFalse(backup.excluded_file(base + "/voices.json"))
+        self.assertFalse(backup.excluded_file("/share/Container/other/model.onnx"))
+
+
 class TestSourceBackup(unittest.TestCase):
     def test_secrets_are_left_out_but_examples_kept(self):
         for name in (".env", ".deploy.env", "a/.env.bak", "x.pem", "id_ed25519"):

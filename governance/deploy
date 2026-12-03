@@ -79,7 +79,7 @@ do_gate_check() {
     echo "– gate: TRAEFIK_LAN_IP not set in .deploy.env; skipped"
     return 0
   fi
-  code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' -H "Host: ${GOVERNANCE_HOST}" "http://${ip}/" || true)"
+  code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' -H "Host: ${GOVERNANCE_HOST}" -H "X-Homelab-Probe: 1" "http://${ip}/" || true)"
   case "$code" in
     301|302|303|307|401|403) echo "✓ gate: unauthenticated request → ${code} (login required)" ;;
     200) echo "✗ gate: unauthenticated request got the page (200) — forwardAuth is NOT in front of it"; return 1 ;;

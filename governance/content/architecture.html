@@ -14,11 +14,14 @@
   </header>
 
   <div class="callout">
-    <b>As of 2026-11-26:</b> every service runs on the Debian server, moved there from the NAS at the
+    <b>As of 2026-12-03:</b> every service runs on the Debian server, moved there from the NAS at the
     same LAN addresses. Transcription, embeddings and speech moved off the Mac too. Apps on
     <code>homelab-internal</code> are reached from a browser only through Traefik's login gate; those
-    with their own LAN address are reached directly. Only the Fly relays are reachable from the
-    internet, and the server reaches out to them.
+    with their own LAN address are reached directly. Names are served over HTTPS with one Let's Encrypt
+    wildcard certificate, which Traefik obtains through Cloudflare's DNS challenge, so nothing is opened
+    to the internet for it; the router sends the homelab domain to the local DNS container and hands
+    out its own address as the only DNS server, so a server outage does not stop internet lookups.
+    Only the Fly relays are reachable from the internet, and the server reaches out to them.
   </div>
 
   <div class="board">

@@ -56,11 +56,14 @@ class App:
     #: `ip_var` address of their own any more (the 2026-09 central-login
     #: migration — see homelab/README.md "A second, private network...").
     #: `base_url` falls back to Traefik's own qnet address and the caller sends
-    #: this as the Host header, since nothing on the Mac resolves `*.servers.zou`
+    #: this as the Host header, since nothing on the Mac resolves the homelab domain
     #: — that's dnsmasq's job, configured only on LAN devices. Only paths a
     #: Traefik router explicitly leaves unauthenticated (see the NAS's
     #: dynamic-config.yml, not tracked in any repo) are actually reachable this
     #: way; `health` must name one of those or the probe just gets a 302.
+    #: The app's name under the homelab domain (`shortlist`, not the full host
+    #: name): the domain itself is a deployment value and comes from
+    #: homelab-auth's `.deploy.env` (HOMELAB_DOMAIN) — see `probe_host`.
     traefik_host: str | None = None
     #: In-network address of the app itself, bypassing Traefik. Used only for
     #: `extra` endpoints that sit behind the login gate: the jobs container is on
@@ -90,7 +93,7 @@ APPS: tuple[App, ...] = (
         # (added 2026-09-29 specifically so this probe would work again;
         # everything else, including /admin, stays behind the login gate).
         ip_var=None,
-        traefik_host="podcast-digest.servers.zou",
+        traefik_host="podcast-digest",
         port=8080,
         health="/healthz",
         app_dir="/share/Container/podcast-digest",
@@ -119,7 +122,7 @@ APPS: tuple[App, ...] = (
         # Traefik from day one of the migration (it doubles as this app's own
         # run report), so no further Traefik change was needed here.
         ip_var=None,
-        traefik_host="security-digest.servers.zou",
+        traefik_host="security-digest",
         port=8080,
         health="/status",
         app_dir="/share/Container/security-digest",
@@ -141,7 +144,7 @@ APPS: tuple[App, ...] = (
         repo="security-digest",
         container="news-digest-web",
         ip_var=None,
-        traefik_host="news-digest.servers.zou",
+        traefik_host="news-digest",
         port=8080,
         health="/status",
         app_dir="/share/Container/news-digest",
@@ -160,7 +163,7 @@ APPS: tuple[App, ...] = (
         # middleware; the catch-all `vaultAsk-web` router (everything else,
         # including /healthz, /chat, /query) never did.
         ip_var=None,
-        traefik_host="vault-ask.servers.zou",
+        traefik_host="vault-ask",
         port=8080,
         health="/healthz",
         app_dir="/share/Container/vault-ask",
@@ -176,7 +179,7 @@ APPS: tuple[App, ...] = (
         # reached only through Traefik like podcast-digest: /healthz is the one
         # unauthenticated path, everything else stays behind the login gate.
         ip_var=None,
-        traefik_host="taster-admin.servers.zou",
+        traefik_host="taster-admin",
         port=8088,
         health="/healthz",
         app_dir="/share/Container/taster",
@@ -220,7 +223,7 @@ APPS: tuple[App, ...] = (
         # deploy (see homelab/README.md). /healthz carved out unauthenticated
         # in Traefik on 2026-09-29, same reasoning as podcast-digest's.
         ip_var=None,
-        traefik_host="shortlist.servers.zou",
+        traefik_host="shortlist",
         port=8080,
         health="/healthz",
         app_dir="/share/Container/shortlist",
@@ -234,7 +237,7 @@ APPS: tuple[App, ...] = (
         container="homelab-auth",
         # Kept on qnet deliberately: Traefik's forwardAuth calls it by this
         # address, and dnsmasq needs a stable target of its own to route
-        # `auth.servers.zou` at. Its own /verify and /login are deliberately
+        # the login host at. Its own /verify and /login are deliberately
         # NOT behind its own gate — see the NAS's dynamic-config.yml.
         ip_var="APP_LAN_IP",
         port=8098,
@@ -278,6 +281,23 @@ def app_env(app: App) -> dict[str, str]:
     return read_env(repo_path(app) / ".env")
 
 
+#: Marks a request as a status probe. Plain-HTTP requests for the homelab domain
+#: are redirected to HTTPS unless they carry this header, which is what lets the
+#: collector probe an app's health endpoint through Traefik's HTTP entrypoint.
+PROBE_HEADER = ("X-Homelab-Probe", "1")
+
+
+def probe_host(app: App) -> str | None:
+    """The `Host:` header to send to Traefik for this app, or None."""
+    if not app.traefik_host:
+        return None
+    if _TARGETS is not None:
+        target = _TARGETS.get(app.name) or {}
+        return target.get("host")
+    domain = read_env(PROJECTS / "homelab-auth" / ".deploy.env").get("HOMELAB_DOMAIN")
+    return f"{app.traefik_host}.{domain}" if domain else None
+
+
 def traefik_lan_ip() -> str | None:
     """Traefik's own qnet address, read from homelab-auth's `.deploy.env` —
     the only project that both needs and declares it (its forwardAuth
@@ -286,7 +306,7 @@ def traefik_lan_ip() -> str | None:
     Apps with no LAN address of their own any more (`traefik_host` set, no
     `ip_var`) are reached through Traefik instead — the caller must then send
     the app's own Host header itself, since nothing on the Mac resolves
-    `*.servers.zou`; that's dnsmasq's job, and it's only configured on LAN
+    the homelab domain; that's dnsmasq's job, and it's only configured on LAN
     devices, not this collector's host.
     """
     env = read_env(PROJECTS / "homelab-auth" / ".deploy.env")
@@ -322,7 +342,8 @@ def export_targets() -> dict[str, dict[str, str | None]]:
         if ip:
             out[app.name] = {"url": f"http://{ip}:{app.port}", "auth_env": app.auth_var}
         elif app.traefik_host:
-            out[app.name] = {"url": TRAEFIK_INTERNAL_URL, "auth_env": app.auth_var}
+            out[app.name] = {"url": TRAEFIK_INTERNAL_URL, "auth_env": app.auth_var,
+                             "host": probe_host(app)}
         if app.name in out and app.internal_url:
             out[app.name]["extra_url"] = app.internal_url
     return out
