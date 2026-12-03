@@ -50,7 +50,7 @@ class Models(unittest.TestCase):
         )
         self.assertEqual(
             found,
-            [("app", "generation", "google/gemini-2.5-flash"), ("app", "model", "kokoro")],
+            [("app", "generation", "google/gemini-2.5-flash", "models"), ("app", "model", "kokoro", "models")],
         )
 
     def test_unknown_model_is_flagged(self):
@@ -64,6 +64,15 @@ class Models(unittest.TestCase):
                 self.assertIn("not in table", build.models_page())
             finally:
                 build.registry.PROJECTS = orig
+
+
+    def test_every_configured_model_has_a_task(self):
+        missing = [
+            (w, k, s)
+            for w, k, _, s in build.configured_models(build.registry.PROJECTS)
+            if build.task_for(w, k, s) is None
+        ]
+        self.assertEqual(missing, [])
 
 
 class Architecture(unittest.TestCase):

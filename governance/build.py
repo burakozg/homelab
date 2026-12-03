@@ -114,38 +114,91 @@ def architecture_page() -> str:
 _KEY = re.compile(r"^\s*(?:-\s*)?(\w*model\w*|generation|rerank|embedding)\s*:\s*([A-Za-z][\w./:-]*)\s*(?:#.*)?$")
 
 
-def configured_models(projects: Path) -> list[tuple[str, str, str]]:
-    """(where, key, model id) for every model named in a repo's config.yaml."""
-    found: list[tuple[str, str, str]] = []
+# What each configured model is for. Keyed by (app, section path) where the
+# path is the YAML keys above the model joined with dots, minus the
+# primary/fallbacks plumbing; a bare key (`image_model`) is its own path. The
+# description cannot be read from a config file, so it is maintained here — an
+# entry that is missing renders the raw path instead, and a test keeps every
+# configured model covered.
+TASKS: dict[tuple[str, str], str] = {
+    ("intake-digest", "transcription.model"): "Speech-to-text for video audio (first pass)",
+    ("intake-digest", "transcription.accuracy_model"): "Speech-to-text re-run when accuracy matters",
+    ("intake-digest", "llm.tiers.map"): "Summarise each transcript or document chunk (the volume pass)",
+    ("intake-digest", "llm.tiers.reduce"): "Merge the chunk summaries into one digest (single call)",
+    ("intake-digest", "llm.tiers.vision"): "Read scanned PDF pages: image to text",
+    ("podcast-digest", "llm.tiers.tier0"): "Triage: score episodes against the interest profile",
+    ("podcast-digest", "llm.tiers.tier1"): "Summarise the episodes that pass triage",
+    ("podcast-digest", "asr.model"): "Speech-to-text for episode audio",
+    ("podcast-digest", "tts.model"): "Text-to-speech: read digests aloud",
+    ("security-digest", "llm.model"): "Categorise and summarise feed items into the digest",
+    ("shortlist", "llm.chat"): "Conversation and judgement (chat)",
+    ("shortlist", "llm.extract"): "Extract structured product data: high volume, cheap tier",
+    ("taster", "image_model"): "Vision: reads photos and labels (captures, shop-mode lookups)",
+    ("taster", "text_model"): "Reasoning, tool-calling and JSON jobs: chat, lookups, maintenance plans, pairings",
+    ("vault-ask", "models.generation"): "Write the answer to a question from the retrieved notes",
+    ("vault-ask", "models.rerank"): "Re-order retrieved passages by relevance",
+    ("vault-ask", "models.embedding"): "Embed notes and questions for semantic search",
+}
+
+_KEY_LINE = re.compile(r"^(\s*)(?:-\s+)?([A-Za-z_]\w*)\s*:")
+_PLUMBING = {"primary", "fallbacks"}
+
+
+def configured_models(projects: Path) -> list[tuple[str, str, str, str]]:
+    """(where, key, model id, section path) for every model named in a repo's config.yaml."""
+    found: list[tuple[str, str, str, str]] = []
     patterns = ("*/config.yaml", "*/backend/config.yaml", "*/instances/*/config.yaml")
     paths = sorted({p for pat in patterns for p in projects.glob(pat)})
     for path in paths:
         rel = path.relative_to(projects)
         where = "/".join(x for x in rel.parts[:-1] if x != "backend")
+        stack: list[tuple[int, str]] = []  # (indent, key) of the sections we are inside
         for line in path.read_text(encoding="utf-8").splitlines():
-            if line.lstrip().startswith("#"):
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
+            k = _KEY_LINE.match(line)
+            if k:
+                indent = len(k.group(1))
+                while stack and stack[-1][0] >= indent:
+                    stack.pop()
+                if line.rstrip().endswith(":") or re.search(r":\s*#", line) and not line.split("#")[0].split(":", 1)[1].strip():
+                    stack.append((indent, k.group(2)))
             m = _KEY.match(line)
             if m and m.group(2) not in ("null", "true", "false"):
-                found.append((where, m.group(1), m.group(2).removeprefix("openrouter/")))
+                section = ".".join(key for _, key in stack if key not in _PLUMBING)
+                found.append((where, m.group(1), m.group(2).removeprefix("openrouter/"), section))
     return found
+
+
+def task_for(where: str, key: str, section: str) -> str | None:
+    app = where.split("/")[0]
+    for path in (f"{section}.{key}" if section else key, section, key):
+        if path and (app, path) in TASKS:
+            return TASKS[(app, path)]
+    return None
 
 
 def models_page() -> str:
     hardware = (HERE / "content" / "models-hardware.html").read_text()
     plain = html.unescape(re.sub(r"<[^>]+>", " ", hardware)).lower()
 
+    merged: dict[tuple[str, str], dict] = {}
+    for where, key, model, section in configured_models(registry.PROJECTS):
+        task = task_for(where, key, section) or f"{section}.{key}".strip(".")
+        entry = merged.setdefault((where, model), {"keys": [], "tasks": []})
+        if key not in entry["keys"]:
+            entry["keys"].append(key)
+        if task not in entry["tasks"]:
+            entry["tasks"].append(task)
+
     rows, undocumented = [], 0
-    seen: set[tuple[str, str]] = set()
-    for where, key, model in configured_models(registry.PROJECTS):
-        if (where, model) in seen:
-            continue
-        seen.add((where, model))
+    for (where, model), entry in merged.items():
         known = re.search(rf"(?<![\w./-]){re.escape(model.lower())}(?![\w.-])", plain) is not None
         undocumented += not known
         chip = '<span class="chip good">in table</span>' if known else '<span class="chip warn">not in table</span>'
+        tasks = "<br>".join(e(t) for t in entry["tasks"])
         rows.append(
-            f'<tr><th scope="row">{e(where)}</th><td class="mono">{e(key)}</td>'
+            f'<tr><th scope="row">{e(where)}</th><td>{tasks}</td>'
             f'<td class="mono">{e(model)}</td><td>{chip}</td></tr>'
         )
 
@@ -165,9 +218,9 @@ def models_page() -> str:
   </div>
 </header>
 <section class="scroll">
-  <h2>Configured today <em>{len(rows)} entries · {gap}</em></h2>
+  <h2>Configured today <em>{len(rows)} models · {gap}</em></h2>
   <table>
-    <thead><tr><th>app</th><th>setting</th><th>model</th><th>hardware table</th></tr></thead>
+    <thead><tr><th>app</th><th>used for</th><th>model</th><th>hardware table</th></tr></thead>
     <tbody>
 {chr(10).join(rows) or '<tr><td colspan="4" class="none">no config files found</td></tr>'}
     </tbody>
