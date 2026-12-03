@@ -1,6 +1,7 @@
 # Traefik, the homelab's reverse proxy. Lives on the server at
 # /share/Container/traefik-proxy/ with a .env (mode 600) beside it holding
-# DUCKDNS_TOKEN, TRAEFIK_LAN_IP and TRAEFIK_MAC. Its configuration
+# DUCKDNS_TOKEN, CF_DNS_API_TOKEN (Cloudflare, zone-scoped DNS edit, for
+# the *.<homelab domain> certificate), TRAEFIK_LAN_IP and TRAEFIK_MAC. Its configuration
 # (traefik.yml, dynamic-config.yml, plugins) is in /share/Container/traefik.
 #
 # The container is named traefik-1 because the status collector and several
@@ -15,6 +16,7 @@ services:
     restart: unless-stopped
     environment:
       DUCKDNS_TOKEN: ${DUCKDNS_TOKEN:?set DUCKDNS_TOKEN in .env}
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?set CF_DNS_API_TOKEN in .env}
     volumes:
       - /share/Container/traefik:/etc/traefik
       - /share/Container/traefik/plugins-local:/plugins-local

@@ -1,0 +1,52 @@
+# Static configuration
+global:
+  checkNewVersion: true
+
+log:
+  level: INFO
+
+api:
+  dashboard: true  # Enables Traefik dashboard
+  insecure: true
+
+entryPoints:
+  web:
+    address: ":80"
+  websecure:
+    address: ":443"
+    http:
+      tls:
+        # One wildcard certificate for every homelab name, requested through
+        # Cloudflare's DNS challenge (nothing is reachable from the internet).
+        # `cloudflare-staging` issues untrusted test certificates; switch to
+        # `cloudflare` once those work.
+        certResolver: cloudflare
+        domains:
+          - main: "homelab.example.com"
+            sans:
+              - "*.homelab.example.com"
+  traefik:
+    address: ":8080"
+
+certificatesResolvers:
+  cloudflare:
+    acme:
+      storage: /etc/traefik/acme.json
+      dnsChallenge:
+        provider: cloudflare
+        resolvers:
+          - "1.1.1.1:53"
+          - "9.9.9.9:53"
+
+experimental:
+  localPlugins:
+    geoblock:
+      moduleName: "github.com/PascalMinder/geoblock"
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic-config.yml # Optional: Use a file for dynamic configuration
+    watch: true                      # Watch for changes in dynamic configuration
+
+accessLog:
+  filePath: /etc/traefik/access.log
