@@ -118,6 +118,40 @@ IP baked into on-device firmware, with no DNS and no remote-update path, so
 that address can never go away. See that project's own docs for how its
 admin panel is still kept off the direct-IP path despite that.
 
+## Names, DNS and HTTPS
+
+Every web app answers at `https://<app>.homelab.example.com` (your own domain,
+one sub-zone; the real one is in each project's git-ignored `.deploy.env` as
+`HOMELAB_DOMAIN`). Plain HTTP redirects to HTTPS, except for the status and
+deploy probes, which send the host header plus `X-Homelab-Probe: 1` to Traefik
+over HTTP and are let through.
+
+| Piece | What it does |
+| --- | --- |
+| Traefik (`traefik/`) | Terminates TLS with one wildcard Let's Encrypt certificate for the sub-zone. It is requested through the DNS provider's API (DNS challenge), renewed automatically about 30 days before expiry, and stored in `acme.json`. A router named `homelab-tls-probe` is what triggers the first request. |
+| dnsmasq (`homelab-auth/`) | Answers every name under the domain with Traefik's address. Nothing else. |
+| The router | The **only** DNS server in DHCP. A forward-domain rule sends the homelab domain to dnsmasq; everything else is resolved as before. |
+| `homelab-auth` | The shared login. Its cookie is scoped to the domain and set `Secure`, and its login page is on the HTTPS name. |
+
+Why the router and not dnsmasq in DHCP: a server outage (or reboot) used to cut
+internet access for every device. Now it only hides the homelab names, and they
+recover within a second of dnsmasq starting. A public resolver as second DNS
+server does not work either: devices use it at random and get no answer for the
+homelab names.
+
+Apps with their own host allow-list (Family Calendar's `ALLOWED_HOSTS`,
+`ADMIN_HOST`) need the new name added, or they answer 421.
+
+Adding an app: add a `*-tls` router to Traefik's `dynamic-config.yml` (host
+`<app>.<domain>`, entry point `websecure`, `tls: {}`), keep its deploy probe on
+the HTTP path above, and add the name to the app's own allow-list if it has one.
+The router needs no change: the wildcard already covers the name. The router's
+console can be reached through Traefik too, but then it sees the server as the
+client for every login; use its own address if that matters.
+
+Certificate trouble: `docker logs traefik-1 | grep -i acme`. The DNS provider's
+token must keep the "edit DNS" permission for this zone only.
+
 ## Keeping the server off the public internet
 
 None of these services port-forward anything. Three different patterns

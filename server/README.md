@@ -42,8 +42,23 @@ after starting them.
 | `wait-for-lan.*` | Debian reports the network as up before DHCP answers, so containers started with no DNS. |
 | `90-panic-reboot.conf` | A headless machine should reboot itself after a kernel panic. |
 
-The host uses the dnsmasq container for DNS, so give it a second DNS server on
-the router (DHCP) for when that container is down.
+## Names and certificates
+
+Apps are reached at `https://<app>.homelab.example.com` (your own domain, one
+sub-zone). Traefik holds one wildcard Let's Encrypt certificate for it, requested
+with a DNS challenge through the domain's DNS provider, so nothing is opened to
+the internet. The API token lives only in `traefik-proxy/.env` on the server.
+
+DNS has one rule: **the router is the only DNS server handed out by DHCP.** The
+router forwards just the homelab domain to the dnsmasq container, which answers
+every name under it with Traefik's address. Internet lookups never depend on this
+server, so it can be down or booting without breaking anyone's browsing; only
+the homelab names wait for it. Do not add a public resolver as a second DHCP DNS
+server: devices then ask it at random and get "no such name" for the homelab names.
+
+The host itself uses the router for DNS too. After a rebuild, set the router's
+forward-domain rule again and check one name from another device.
+Details: [../README.md](../README.md) ("Names, DNS and HTTPS").
 
 ## Model caches
 
