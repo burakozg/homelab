@@ -146,8 +146,10 @@ Adding an app: add a `*-tls` router to Traefik's `dynamic-config.yml` (host
 `<app>.<domain>`, entry point `websecure`, `tls: {}`), keep its deploy probe on
 the HTTP path above, and add the name to the app's own allow-list if it has one.
 The router needs no change: the wildcard already covers the name. The router's
-console can be reached through Traefik too, but then it sees the server as the
-client for every login; use its own address if that matters.
+console and the NAS web interfaces (self-signed HTTPS backends) can be reached
+through Traefik too, with certificate checking skipped for that one hop, but then
+they see the server as the client for every login; use their own addresses if
+that matters.
 
 Certificate trouble: `docker logs traefik-1 | grep -i acme`. The DNS provider's
 token must keep the "edit DNS" permission for this zone only.
