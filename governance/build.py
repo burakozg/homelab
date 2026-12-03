@@ -178,10 +178,28 @@ def task_for(where: str, key: str, section: str) -> str | None:
     return None
 
 
+_ROW = re.compile(r'<tr><th scope="row">(.*?)</th><td[^>]*>(.*?)</td>', re.S)
+
+
+def params_by_model(hardware: str) -> list[tuple[str, str]]:
+    """(row label text, parameter count) for each row of the hardware table."""
+    rows = []
+    for label, params in _ROW.findall(hardware):
+        plain = lambda x: html.unescape(re.sub(r"<[^>]+>", " ", x)).strip()
+        rows.append((plain(label).lower(), plain(params)))
+    return rows
+
+
+def params_for(model: str, rows: list[tuple[str, str]]) -> str | None:
+    pat = re.compile(rf"(?<![\w./-]){re.escape(model.lower())}(?![\w.-])")
+    return next((params for label, params in rows if pat.search(label)), None)
+
+
 def models_page() -> str:
     hardware = (HERE / "content" / "models-hardware.html").read_text()
     plain = html.unescape(re.sub(r"<[^>]+>", " ", hardware)).lower()
 
+    sizes = params_by_model(hardware)
     merged: dict[tuple[str, str], dict] = {}
     for where, key, model, section in configured_models(registry.PROJECTS):
         task = task_for(where, key, section) or f"{section}.{key}".strip(".")
@@ -196,10 +214,12 @@ def models_page() -> str:
         known = re.search(rf"(?<![\w./-]){re.escape(model.lower())}(?![\w.-])", plain) is not None
         undocumented += not known
         chip = '<span class="chip good">in table</span>' if known else '<span class="chip warn">not in table</span>'
+        size = params_for(model, sizes)
+        size_cell = e(size) if size and size != "unconfirmed" else '<span class="chip muted">unconfirmed</span>'
         tasks = "<br>".join(e(t) for t in entry["tasks"])
         rows.append(
             f'<tr><th scope="row">{e(where)}</th><td>{tasks}</td>'
-            f'<td class="mono">{e(model)}</td><td>{chip}</td></tr>'
+            f'<td class="mono">{e(model)}</td><td class="mono">{size_cell}</td><td>{chip}</td></tr>'
         )
 
     gap = (
@@ -220,9 +240,9 @@ def models_page() -> str:
 <section class="scroll">
   <h2>Configured today <em>{len(rows)} models · {gap}</em></h2>
   <table>
-    <thead><tr><th>app</th><th>used for</th><th>model</th><th>hardware table</th></tr></thead>
+    <thead><tr><th>app</th><th>used for</th><th>model</th><th>parameters</th><th>hardware table</th></tr></thead>
     <tbody>
-{chr(10).join(rows) or '<tr><td colspan="4" class="none">no config files found</td></tr>'}
+{chr(10).join(rows) or '<tr><td colspan="5" class="none">no config files found</td></tr>'}
     </tbody>
   </table>
 </section>

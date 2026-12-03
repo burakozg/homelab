@@ -75,6 +75,13 @@ class Models(unittest.TestCase):
         self.assertEqual(missing, [])
 
 
+    def test_parameter_sizes_come_from_the_hardware_table(self):
+        rows = build.params_by_model((build.HERE / "content" / "models-hardware.html").read_text())
+        self.assertEqual(build.params_for("qwen/qwen3.8-27b", rows), "27B dense")
+        self.assertEqual(build.params_for("google/gemini-2.5-flash-lite", rows), "undisclosed")
+        self.assertIsNone(build.params_for("nobody/never-heard-of-it", rows))
+
+
 class Architecture(unittest.TestCase):
     def test_no_template_token_survives(self):
         self.assertNotIn("@@", build.architecture_page())
