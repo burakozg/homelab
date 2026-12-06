@@ -1,0 +1,11 @@
+[Unit]
+Description=Server interface in the Devices VLAN (for Matter)
+Wants=network-online.target
+After=network-online.target
+Before=docker.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/device-vlan.sh
+[Install]
+WantedBy=multi-user.target

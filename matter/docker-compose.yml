@@ -5,7 +5,11 @@
 # Home Assistant sits on the macvlan network and cannot reach the host's main
 # address, so it connects through the host's lanshim address:
 #   ws://<SHIM_IP>:5580/ws      (SHIM_IP from ../server/.deploy.env)
-# The server has no login: keep port 5580 off the internet.
+# The server has no login, so it listens only on the shim address (not on the
+# Devices VLAN or anywhere else) and must never be exposed to the internet.
+#
+# Matter needs the same network segment as its devices: the host has a leg in the
+# Devices VLAN (eno1.4, ../server/files/device-vlan.sh) and uses it for Matter.
 name: matter-server
 
 services:
@@ -18,9 +22,9 @@ services:
       - apparmor=unconfined
     volumes:
       - ./data:/data
-    # eno1 is the server's LAN interface; without it the server may advertise
-    # on a docker bridge or the shim instead.
-    command: --storage-path /data --paa-root-cert-dir /data/credentials --primary-interface ${MATTER_INTERFACE:-eno1}
+    # The primary interface must be the one on the devices' network; without it
+    # the server may advertise on a docker bridge or the shim instead.
+    command: --storage-path /data --paa-root-cert-dir /data/credentials --primary-interface ${MATTER_INTERFACE:-eno1.4} --listen-address ${MATTER_LISTEN:-192.0.2.9}
     logging:
       driver: json-file
       options:
