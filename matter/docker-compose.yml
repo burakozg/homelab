@@ -1,0 +1,28 @@
+# Matter server for Home Assistant. Lives on the server at
+# /share/Container/matter-server/ (state in ./data).
+#
+# Host networking on purpose: Matter needs the LAN's IPv6 and mDNS traffic.
+# Home Assistant sits on the macvlan network and cannot reach the host's main
+# address, so it connects through the host's lanshim address:
+#   ws://<SHIM_IP>:5580/ws      (SHIM_IP from ../server/.deploy.env)
+# The server has no login: keep port 5580 off the internet.
+name: matter-server
+
+services:
+  matter-server:
+    image: ghcr.io/matter-js/python-matter-server@sha256:6827e352011e2d8c2bde771e446fcf72acc49150ef66bad978816bac1762aad3
+    container_name: matter-server
+    restart: unless-stopped
+    network_mode: host
+    security_opt:
+      - apparmor=unconfined
+    volumes:
+      - ./data:/data
+    # eno1 is the server's LAN interface; without it the server may advertise
+    # on a docker bridge or the shim instead.
+    command: --storage-path /data --paa-root-cert-dir /data/credentials --primary-interface ${MATTER_INTERFACE:-eno1}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
