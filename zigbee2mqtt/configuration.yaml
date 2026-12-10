@@ -1,0 +1,25 @@
+# Seed for /share/Container/zigbee2mqtt/data/configuration.yaml. Z2M rewrites
+# this file itself (network key, paired devices), so it is only copied on first
+# deploy. The serial port and MQTT password are overridden from the container
+# environment (ZIGBEE2MQTT_CONFIG_*), so only placeholders live here.
+version: 5
+homeassistant:
+  enabled: true
+permit_join: false
+mqtt:
+  base_topic: zigbee2mqtt
+  server: mqtt://mosquitto:1883
+  user: z2m
+  password: placeholder
+serial:
+  port: tcp://192.0.2.10:7638
+  adapter: zstack
+  baudrate: 115200
+  disable_led: false
+frontend:
+  enabled: true
+  port: 8080
+advanced:
+  log_level: info
+  # CC2652P maximum output power, per the SLZB config generator.
+  transmit_power: 20

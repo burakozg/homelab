@@ -1,0 +1,56 @@
+# Zigbee2MQTT + Mosquitto for Home Assistant. Lives on the server at
+# /share/Container/zigbee2mqtt/ with a .env (mode 600) beside it holding
+# ZIGBEE_ADAPTER_PORT (tcp://<adapter address>:7638) and MQTT_PASSWORD.
+# Neither container has a LAN address: Z2M's UI is reached through Traefik
+# over homelab-internal, and Mosquitto publishes 1883 on the server host,
+# which is where Home Assistant's MQTT integration connects.
+name: zigbee2mqtt
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4  # 2.1.4
+    container_name: mosquitto
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: Europe/Stockholm
+    volumes:
+      - /share/Container/zigbee2mqtt/mosquitto/config:/mosquitto/config
+      - /share/Container/zigbee2mqtt/mosquitto/data:/mosquitto/data
+    ports:
+      - "1883:1883"
+    networks:
+      - zigbee
+
+  zigbee2mqtt:
+    image: koenkk/zigbee2mqtt@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a  # 2.14.4
+    container_name: zigbee2mqtt
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: Europe/Stockholm
+      # Real values come from .env; configuration.yaml keeps placeholders.
+      ZIGBEE2MQTT_CONFIG_SERIAL_PORT: ${ZIGBEE_ADAPTER_PORT:-tcp://192.0.2.10:7638}
+      ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${MQTT_PASSWORD:?set MQTT_PASSWORD in .env}
+    volumes:
+      - /share/Container/zigbee2mqtt/data:/app/data
+    depends_on:
+      - mosquitto
+    networks:
+      - zigbee
+      - homelab-internal
+
+networks:
+  zigbee: {}
+  homelab-internal:
+    external: true
