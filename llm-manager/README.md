@@ -29,10 +29,25 @@ unassigned (404) is not resurrected from a stale cache.
 3. Assign the task on the admin page (or it is already in `seed.json`).
    “Last asked” there shows which tasks are actually being fetched.
 
-Piloted in `security-digest` (`llm.manager` in each instance's `config.yaml`,
-read in `fetcher.load_config`). The registry outranks that app's own
-`llm_overrides.yaml`. Every other task is mapped but still reads its own config,
-shown as “own config” in the governance Models tab.
+Wired up, each reading the registry where it picks its model (the app's own
+config is the fallback, and the registry outranks that app's console overrides):
+
+| app | tasks it takes from the manager | still its own config |
+|---|---|---|
+| security-digest | `digest` (both instances) | |
+| podcast-digest | `triage`, `summary` (primary model only) | speech-to-text, text-to-speech |
+| intake-digest | `chunk-summary`, `final-summary`, `scanned-pdf` (whole chain) | speech-to-text |
+| shortlist | `chat`, `extract` (whole chains, with `max_tokens`) | |
+| vault-ask | `answer`, `rerank` | `embed`: changing it means re-indexing the whole vault |
+| taster | `photo`, `research`, `reasoning` | |
+
+Speech-to-text and text-to-speech stay local because they are tied to what the
+host can run, not to a price or quality choice. All apps except taster read the
+registry at start-up and need a restart to pick up a change; taster re-asks every
+minute. taster's worker is deliberately isolated from the shared network, so
+`taster-admin` keeps the answers fresh on disk for it.
+
+`./vendor-check.sh` reports drift in the vendored `llm_client.py` copies.
 
 ## Pieces
 
@@ -43,15 +58,17 @@ shown as “own config” in the governance Models tab.
 | `seed.json` | initial profiles and task assignments |
 | `llm_client.py` | the client apps vendor |
 | `./deploy`, `traefik-routes.example.yml` | same contract as the other projects |
+| `vendor-check.sh` | drift check for the copies of `llm_client.py` |
 
 Reads are open on `homelab-internal`; writes are refused unless the request came
 through Traefik (it sets `X-Forwarded-Host`, and the login sits in front).
 
 `python3 tests.py` runs the tests.
 
-## Not done yet
+## Limits
 
-- Only security-digest reads from it; the other apps' tasks are mapped but not wired.
-- Only the first model of a chain is used by the pilot; fallback inside a call
-  stays with the app.
-- `vendor-check.sh` does not yet watch the vendored `llm_client.py` for drift.
+- Per-model parameters beyond `max_tokens` and `temperature` (reasoning switches,
+  `extra_params`) stay in each app's config, which is why podcast-digest takes only
+  the primary model and keeps its own tuning.
+- The tasks are mapped by name (`app`, `task`); a new app needs an entry on the
+  admin page and a few lines where it picks its model.
