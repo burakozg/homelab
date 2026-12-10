@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import html
+import json
 import re
 import sys
 from datetime import UTC, datetime
@@ -195,6 +196,44 @@ def params_for(model: str, rows: list[tuple[str, str]]) -> str | None:
     return next((params for label, params in rows if pat.search(label)), None)
 
 
+def central_mapping() -> str:
+    """The llm-manager registry as a table, from the copy `./deploy publish` pulled."""
+    path = HERE / "deploy-out" / "llm-state.json"
+    try:
+        state = json.loads(path.read_text())
+        profiles, assignments, seen = state["profiles"], state["assignments"], state.get("seen", {})
+    except (OSError, ValueError, KeyError):
+        return ""
+    live = sum(1 for k in assignments if k in seen)
+    rows = []
+    for key, a in sorted(assignments.items()):
+        p = profiles.get(a["profile"])
+        if not p:
+            continue
+        chain = "<br>".join(e(f"{s['model']}" + ("" if s["provider"] == "openrouter" else f" ({s['provider']})")) for s in p["chain"])
+        last = seen.get(key)
+        chip = (f'<span class="chip good">asked {e(last[:16].replace("T", " "))}</span>' if last
+                else '<span class="chip muted">own config</span>')
+        rows.append(
+            f'<tr><th scope="row">{e(a["app"])}</th><td>{e(a["task"])}</td>'
+            f'<td class="mono">{e(a["profile"])}<small>{e(p["kind"])} · {e(p["tier"])}</small></td>'
+            f'<td class="mono">{chain}</td><td>{chip}</td></tr>'
+        )
+    return f"""<section class="scroll">
+  <h2>Central mapping <em>{len(assignments)} tasks · {len(profiles)} profiles · {live} fetching it today</em></h2>
+  <p class="lede">What the LLM manager says each task should use. “own config” means the app still
+  reads its model from its own <code>config.yaml</code>, so the table above is what it really runs.
+  Edit the mapping in the manager, not here.</p>
+  <table>
+    <thead><tr><th>app</th><th>task</th><th>profile</th><th>models, first wins</th><th>state</th></tr></thead>
+    <tbody>
+{chr(10).join(rows)}
+    </tbody>
+  </table>
+</section>
+"""
+
+
 def models_page() -> str:
     hardware = (HERE / "content" / "models-hardware.html").read_text()
     plain = html.unescape(re.sub(r"<[^>]+>", " ", hardware)).lower()
@@ -246,6 +285,7 @@ def models_page() -> str:
     </tbody>
   </table>
 </section>
+{central_mapping()}
 {hardware}
 </div>"""
     return page("models.html", "Models", "", body)

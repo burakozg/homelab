@@ -1,0 +1,32 @@
+# Add to Traefik's dynamic-config.yml on the server (untracked, shared by every
+# app — back it up first). Only the admin page goes through Traefik, and the
+# whole host sits behind the login gate; apps read the registry directly at
+# http://llm-manager:8080 on homelab-internal. The manager refuses writes that
+# did not arrive through Traefik (no X-Forwarded-Host).
+#
+#   ./deploy traefik     prints this with LLM_MANAGER_HOST filled in
+http:
+  routers:
+    llm-manager-web:
+      rule: "Host(`LLM_MANAGER_HOST_PLACEHOLDER`)"
+      service: "llm-manager"
+      middlewares:
+        - homelabAuth-forward
+      priority: 1
+      entryPoints:
+        - web
+    llm-manager-web-tls:
+      rule: "Host(`LLM_MANAGER_HOST_PLACEHOLDER`)"
+      service: "llm-manager"
+      middlewares:
+        - homelabAuth-forward
+      priority: 1
+      entryPoints:
+        - websecure
+      tls: {}
+
+  services:
+    llm-manager:
+      loadBalancer:
+        servers:
+          - url: "http://llm-manager:8080"

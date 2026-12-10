@@ -28,6 +28,8 @@ PORT=8080
 GOVERNANCE_HOST="${GOVERNANCE_HOST:-governance.example.lan}"
 # Where the homelab-jobs container writes the status page (see ../nas-jobs/).
 NAS_JOBS_DIR="${NAS_JOBS_DIR:-/share/Container/homelab-jobs}"
+# Where the llm-manager keeps its registry (llm-manager/.deploy.env NAS_APP_DIR).
+LLM_MANAGER_DIR="${LLM_MANAGER_DIR:-/share/Container/llm-manager}"
 
 do_render() {
   nas_render "$NAS_COMPOSE" "$RENDERED" \
@@ -38,6 +40,11 @@ do_publish() {
   nas_require_reachable
   # Fresh each time, so the mirror below also removes a page that is no longer
   # built here (index.html used to be, and is now the NAS's to write).
+  # The LLM manager's registry, for the Models page. Missing is fine: the page
+  # just leaves that section out.
+  nas_ssh "cat '${LLM_MANAGER_DIR}/data/state.json'" > deploy-out/llm-state.json.new 2>/dev/null \
+    && [ -s deploy-out/llm-state.json.new ] && mv deploy-out/llm-state.json.new deploy-out/llm-state.json \
+    || rm -f deploy-out/llm-state.json.new
   rm -rf deploy-out/site
   "${PYTHON:-python3}" ./build.py >/dev/null || die "build.py failed — nothing published."
   (cd deploy-out/site && nas_mirror_tree "${NAS_APP_DIR}/site" html,txt .) >/dev/null

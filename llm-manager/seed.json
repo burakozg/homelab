@@ -1,0 +1,317 @@
+{
+  "profiles": {
+    "triage": {
+      "kind": "llm",
+      "tier": "light",
+      "description": "Short verdicts on small inputs: score, classify, keep or drop. JSON out.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "meta-llama/llama-3.1-8b-instruct"
+        }
+      ]
+    },
+    "digest-light": {
+      "kind": "llm",
+      "tier": "light",
+      "description": "Categorise and one-line summarise batches of feed items.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "qwen/qwen3.7-flash"
+        }
+      ]
+    },
+    "extract": {
+      "kind": "llm",
+      "tier": "light",
+      "description": "High-volume structured extraction from fetched pages. Cheap and boring.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "mistralai/mistral-small-3.2-24b-instruct"
+        },
+        {
+          "provider": "openrouter",
+          "model": "qwen/qwen3.5-flash-02-23"
+        }
+      ]
+    },
+    "summarize-bulk": {
+      "kind": "llm",
+      "tier": "standard",
+      "description": "Volume pass: summarise each chunk of a long transcript or document.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "google/gemini-2.5-flash"
+        },
+        {
+          "provider": "openrouter",
+          "model": "qwen/qwen3.7-flash"
+        }
+      ]
+    },
+    "synthesize": {
+      "kind": "llm",
+      "tier": "standard",
+      "description": "One stronger call that writes the final summary from many partial ones.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "qwen/qwen3.8-27b"
+        },
+        {
+          "provider": "openrouter",
+          "model": "google/gemini-2.5-flash"
+        }
+      ]
+    },
+    "summarize": {
+      "kind": "llm",
+      "tier": "standard",
+      "description": "Summarise one episode or article that already passed triage.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "qwen/qwen3.8-27b"
+        }
+      ]
+    },
+    "chat-reason": {
+      "kind": "llm",
+      "tier": "heavy",
+      "description": "Interactive conversation and judgement over gathered evidence.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "moonshotai/kimi-k2.5"
+        },
+        {
+          "provider": "openrouter",
+          "model": "qwen/qwen3.7-plus"
+        }
+      ]
+    },
+    "agent-reason": {
+      "kind": "llm",
+      "tier": "heavy",
+      "description": "Reasoning, tool-calling and JSON jobs with no image: chat, lookups, plans, pairings.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "deepseek/deepseek-v4-pro"
+        }
+      ]
+    },
+    "rag-answer": {
+      "kind": "llm",
+      "tier": "standard",
+      "description": "Write an answer to a question from retrieved notes.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "google/gemini-2.5-flash"
+        }
+      ]
+    },
+    "rag-rerank": {
+      "kind": "llm",
+      "tier": "light",
+      "description": "Re-order retrieved passages by relevance.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "google/gemini-2.5-flash-lite"
+        }
+      ]
+    },
+    "vision-read": {
+      "kind": "vision",
+      "tier": "standard",
+      "description": "Read scanned pages: image to text.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "google/gemini-2.5-flash"
+        }
+      ]
+    },
+    "vision-photo": {
+      "kind": "vision",
+      "tier": "heavy",
+      "description": "Read photos and labels, including shop-mode lookups.",
+      "chain": [
+        {
+          "provider": "openrouter",
+          "model": "qwen/qwen3-vl-235b-a22b-instruct"
+        }
+      ]
+    },
+    "embed": {
+      "kind": "embedding",
+      "tier": "light",
+      "description": "Embed notes and questions for semantic search. Changing it means re-indexing.",
+      "chain": [
+        {
+          "provider": "ollama",
+          "model": "bge-m3"
+        }
+      ]
+    },
+    "asr-fast": {
+      "kind": "asr",
+      "tier": "light",
+      "description": "Speech-to-text, first pass, self-hosted.",
+      "chain": [
+        {
+          "provider": "local",
+          "model": "Systran/faster-whisper-small.en"
+        }
+      ]
+    },
+    "asr-accurate": {
+      "kind": "asr",
+      "tier": "standard",
+      "description": "Speech-to-text where accuracy matters, self-hosted.",
+      "chain": [
+        {
+          "provider": "local",
+          "model": "large-v3"
+        }
+      ]
+    },
+    "asr-podcast": {
+      "kind": "asr",
+      "tier": "standard",
+      "description": "Speech-to-text for podcast episodes, self-hosted.",
+      "chain": [
+        {
+          "provider": "local",
+          "model": "large-v3-turbo"
+        }
+      ]
+    },
+    "tts": {
+      "kind": "tts",
+      "tier": "light",
+      "description": "Text-to-speech: read digests aloud, self-hosted.",
+      "chain": [
+        {
+          "provider": "local",
+          "model": "kokoro"
+        }
+      ]
+    }
+  },
+  "assignments": {
+    "security-digest/news|digest": {
+      "app": "security-digest/news",
+      "task": "digest",
+      "profile": "digest-light",
+      "note": ""
+    },
+    "security-digest/security|digest": {
+      "app": "security-digest/security",
+      "task": "digest",
+      "profile": "digest-light",
+      "note": ""
+    },
+    "podcast-digest|triage": {
+      "app": "podcast-digest",
+      "task": "triage",
+      "profile": "triage",
+      "note": ""
+    },
+    "podcast-digest|summary": {
+      "app": "podcast-digest",
+      "task": "summary",
+      "profile": "summarize",
+      "note": ""
+    },
+    "podcast-digest|transcribe": {
+      "app": "podcast-digest",
+      "task": "transcribe",
+      "profile": "asr-podcast",
+      "note": ""
+    },
+    "podcast-digest|speak": {
+      "app": "podcast-digest",
+      "task": "speak",
+      "profile": "tts",
+      "note": ""
+    },
+    "intake-digest|chunk-summary": {
+      "app": "intake-digest",
+      "task": "chunk-summary",
+      "profile": "summarize-bulk",
+      "note": ""
+    },
+    "intake-digest|final-summary": {
+      "app": "intake-digest",
+      "task": "final-summary",
+      "profile": "synthesize",
+      "note": ""
+    },
+    "intake-digest|scanned-pdf": {
+      "app": "intake-digest",
+      "task": "scanned-pdf",
+      "profile": "vision-read",
+      "note": ""
+    },
+    "intake-digest|transcribe": {
+      "app": "intake-digest",
+      "task": "transcribe",
+      "profile": "asr-fast",
+      "note": ""
+    },
+    "intake-digest|transcribe-accurate": {
+      "app": "intake-digest",
+      "task": "transcribe-accurate",
+      "profile": "asr-accurate",
+      "note": ""
+    },
+    "shortlist|chat": {
+      "app": "shortlist",
+      "task": "chat",
+      "profile": "chat-reason",
+      "note": ""
+    },
+    "shortlist|extract": {
+      "app": "shortlist",
+      "task": "extract",
+      "profile": "extract",
+      "note": ""
+    },
+    "taster|photo": {
+      "app": "taster",
+      "task": "photo",
+      "profile": "vision-photo",
+      "note": ""
+    },
+    "taster|reasoning": {
+      "app": "taster",
+      "task": "reasoning",
+      "profile": "agent-reason",
+      "note": ""
+    },
+    "vault-ask|answer": {
+      "app": "vault-ask",
+      "task": "answer",
+      "profile": "rag-answer",
+      "note": ""
+    },
+    "vault-ask|rerank": {
+      "app": "vault-ask",
+      "task": "rerank",
+      "profile": "rag-rerank",
+      "note": ""
+    },
+    "vault-ask|embed": {
+      "app": "vault-ask",
+      "task": "embed",
+      "profile": "embed",
+      "note": ""
+    }
+  }
+}

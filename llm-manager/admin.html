@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLM manager</title>
+<style>
+:root{--bg:#fafaf8;--fg:#1c1c1a;--mut:#6b6b66;--line:#dcdcd5;--card:#fff;--acc:#1f5fbf;--ok:#1d7a46;--warn:#a15c00}
+@media(prefers-color-scheme:dark){:root{--bg:#161614;--fg:#ececE6;--mut:#9a9a92;--line:#34342f;--card:#1e1e1b;--acc:#6aa3ff;--ok:#5fcf8f;--warn:#e0a24a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:24px 16px 64px}h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:32px 0 8px}
+.lede,.hint{color:var(--mut);margin:0 0 12px}table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+code,.mono{font:13px ui-monospace,monospace}.chip{font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.ok{color:var(--ok);border-color:var(--ok)}.warn{color:var(--warn);border-color:var(--warn)}
+select,input,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+textarea{width:100%;font:13px ui-monospace,monospace}button{cursor:pointer;background:var(--acc);color:#fff;border-color:var(--acc)}button.g{background:none;color:var(--fg);border-color:var(--line)}
+.scroll{overflow-x:auto}#msg{position:sticky;top:0;padding:8px 12px;margin:8px 0;border-radius:6px;display:none}#msg.show{display:block;background:var(--card);border:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+</style></head><body><div class="wrap">
+<h1>LLM manager</h1>
+<p class="lede">Apps ask for a <em>task</em>; this page decides which <em>profile</em> answers it, and each profile is an ordered list of models (first one wins, the rest are fallbacks). Apps keep working from their last answer if this service is down.</p>
+<div id="msg" role="status"></div>
+<h2>Task → profile</h2><p class="hint">“Last asked” shows which tasks an app is actually fetching. Never = still on that app’s own config.</p>
+<div class="scroll"><table id="assign"><thead><tr><th>app</th><th>task</th><th>profile</th><th>model now</th><th>last asked</th><th></th></tr></thead><tbody></tbody></table></div>
+<div class="row"><input id="na" placeholder="app" size="22"><input id="nt" placeholder="task" size="16"><select id="np"></select><button id="add">Add task</button></div>
+<h2>Profiles</h2><p class="hint">One model per line: <code>provider model</code> (providers: openrouter, ollama, mistral, local). Saving changes every task that uses the profile.</p>
+<div id="profiles"></div>
+<div class="row"><input id="pn" placeholder="new-profile-name" size="22"><select id="pk"></select><select id="pt"></select><button id="padd" class="g">New profile</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);let S;
+const el=(t,props={},...kids)=>{const e=document.createElement(t);Object.assign(e,props);kids.flat().forEach(k=>e.append(k));return e};
+function say(m,bad){const x=$('msg');x.textContent=m;x.className='show';x.style.color=bad?'var(--warn)':'var(--ok)';clearTimeout(say.t);say.t=setTimeout(()=>x.className='',4000)}
+async function call(method,url,body){const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));if(!r.ok){say(j.error||r.status,true);throw new Error(j.error)}return j}
+const ago=t=>{if(!t)return null;const s=(Date.now()-new Date(t))/1000;return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<172800?Math.round(s/3600)+' h ago':Math.round(s/86400)+' d ago'};
+const chainText=c=>c.map(s=>s.provider+' '+s.model).join('\n');
+function parseChain(txt,old){return txt.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const[p,...m]=l.split(/\s+/);const model=m.join(' ');
+  const prev=(old||[]).find(s=>s.provider===p&&s.model===model);return{provider:p,model,...(prev&&prev.params?{params:prev.params}:{})}})}
+function render(){
+  const names=Object.keys(S.profiles).sort();
+  for(const id of['np'])$(id).replaceChildren(...names.map(n=>el('option',{value:n,textContent:n})));
+  $('pk').replaceChildren(...['llm','vision','embedding','asr','tts'].map(n=>el('option',{value:n,textContent:n})));
+  $('pt').replaceChildren(...['light','standard','heavy'].map(n=>el('option',{value:n,textContent:n})));
+  const tb=$('assign').tBodies[0];tb.replaceChildren();
+  Object.values(S.assignments).sort((a,b)=>(a.app+a.task).localeCompare(b.app+b.task)).forEach(a=>{
+    const sel=el('select',{},names.map(n=>el('option',{value:n,textContent:n,selected:n===a.profile})));
+    sel.onchange=()=>call('PUT','/v1/assignments',{app:a.app,task:a.task,profile:sel.value,note:a.note}).then(()=>{say('saved');load()});
+    const seen=ago(S.seen[a.app+'|'+a.task]);
+    const del=el('button',{className:'g',textContent:'remove'});del.onclick=()=>{if(confirm('Remove '+a.app+' / '+a.task+'?'))call('DELETE','/v1/assignments?app='+encodeURIComponent(a.app)+'&task='+encodeURIComponent(a.task)).then(load)};
+    tb.append(el('tr',{},el('td',{className:'mono',textContent:a.app}),el('td',{textContent:a.task}),el('td',{},sel),
+      el('td',{className:'mono',textContent:S.profiles[a.profile].chain[0].model}),
+      el('td',{},el('span',{className:'chip '+(seen?'ok':'warn'),textContent:seen||'never'})),el('td',{},del)));
+  });
+  $('profiles').replaceChildren(...names.map(n=>{const p=S.profiles[n];const ta=el('textarea',{rows:Math.max(2,p.chain.length+1),value:chainText(p.chain)});
+    const users=Object.values(S.assignments).filter(a=>a.profile===n).length;
+    const save=el('button',{textContent:'Save'});save.onclick=()=>call('PUT','/v1/profiles/'+n,{...p,chain:parseChain(ta.value,p.chain)}).then(()=>{say('saved '+n);load()});
+    const del=el('button',{className:'g',textContent:'Delete'});del.onclick=()=>{if(confirm('Delete '+n+'?'))call('DELETE','/v1/profiles/'+n).then(load)};
+    return el('div',{style:'margin:0 0 14px'},el('div',{className:'row'},el('strong',{textContent:n}),el('span',{className:'chip',textContent:p.kind+' · '+p.tier}),
+      el('span',{className:'hint',textContent:p.description+' ('+users+' task'+(users===1?'':'s')+')'})),ta,el('div',{className:'row'},save,del));}));
+}
+$('add').onclick=()=>call('PUT','/v1/assignments',{app:$('na').value.trim(),task:$('nt').value.trim(),profile:$('np').value}).then(()=>{say('added');load()});
+$('padd').onclick=()=>call('PUT','/v1/profiles/'+$('pn').value.trim(),{kind:$('pk').value,tier:$('pt').value,description:'',chain:[{provider:'openrouter',model:'vendor/model-id'}]}).then(()=>{say('created — now edit its model');load()});
+async function load(){S=await (await fetch('/v1/state')).json();render()}
+load();
+</script></body></html>

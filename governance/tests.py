@@ -8,6 +8,7 @@ and says nothing, a template token left in a published page.
 from __future__ import annotations
 
 import sys
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -80,6 +81,24 @@ class Models(unittest.TestCase):
         self.assertEqual(build.params_for("qwen/qwen3.8-27b", rows), "27B dense")
         self.assertEqual(build.params_for("google/gemini-2.5-flash-lite", rows), "undisclosed")
         self.assertIsNone(build.params_for("nobody/never-heard-of-it", rows))
+
+
+    def test_central_mapping_renders_from_the_registry_copy_and_is_optional(self):
+        state = {"profiles": {"p": {"kind": "llm", "tier": "light", "chain": [{"provider": "openrouter", "model": "v/m"}]}},
+                 "assignments": {"a|t": {"app": "a", "task": "t", "profile": "p"}}, "seen": {"a|t": "2026-12-10T10:00:00+00:00"}}
+        path = build.HERE / "deploy-out" / "llm-state.json"
+        had = path.read_text() if path.exists() else None
+        path.parent.mkdir(exist_ok=True)
+        try:
+            path.write_text(json.dumps(state))
+            out = build.central_mapping()
+            self.assertIn("v/m", out)
+            self.assertIn("asked 2026-12-10 10:00", out)
+            path.unlink()
+            self.assertEqual(build.central_mapping(), "")
+        finally:
+            if had is not None:
+                path.write_text(had)
 
 
 class Architecture(unittest.TestCase):
