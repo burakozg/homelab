@@ -1,12 +1,12 @@
 # Home Assistant. Lives on the server at /share/Container/homeassistant-compose/
 # with a .env beside it holding HA_IP and HA_MAC; its configuration is
-# /share/Container/homeassistant. Pinned to the version that ran on the NAS;
+# /share/Container/homeassistant. Pinned by digest (2026.12.2);
 # change the digest to upgrade.
 name: homeassistant
 
 services:
   homeassistant:
-    image: homeassistant/home-assistant@sha256:fabc5f84d03dec802ed41cf744f6b66440d5b02a93ab5760d30e6b18d0abd630
+    image: homeassistant/home-assistant@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d
     container_name: home-assistant-1
     restart: unless-stopped
     environment:
