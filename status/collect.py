@@ -436,6 +436,19 @@ def deployed_revision(
         # Newest first, so a commit's position is how far HEAD has moved past it.
         history = source.get("history") or []
         ahead = history.index(sha) if sha in history else None
+        if ahead is not None:
+            # Commits that only touch docs, tests or the deploy library cannot
+            # change what the image runs; deploying for them would be noise.
+            skip = set(source.get("nonruntime") or [])
+            runtime = [c for c in history[:ahead] if c not in skip]
+            if not runtime:
+                return {
+                    "state": "dirty" if dirty_build else "in-sync",
+                    "deployed": sha[:8],
+                    "built_from_dirty_tree": dirty_build,
+                    "newer_non_runtime_commits": ahead,
+                }
+            ahead = len(runtime)
     else:
         rc, out = _run(["git", "rev-list", "--count", f"{sha}..{head}"], cwd=registry.repo_path(app))
         ahead = int(out.strip()) if rc == 0 and out.strip().isdigit() else None
@@ -903,6 +916,23 @@ def collect_fast() -> dict[str, Any]:
     return out
 
 
+#: Paths that cannot change what a built image does.
+_NON_RUNTIME = re.compile(r"(^|/)(deploy\.lib\.sh|LICENSE|\.gitignore)$|\.md$|^(docs|tests)/")
+
+
+def non_runtime_commits(path: Path, depth: int) -> list[str]:
+    """Recent commits whose changed files are all in `_NON_RUNTIME`."""
+    rc, out = _run(["git", "log", f"-{depth}", "--format=%x00%H", "--name-only"], cwd=path)
+    if rc != 0:
+        return []
+    found = []
+    for block in out.split("\x00")[1:]:
+        sha, *files = block.split()
+        if files and all(_NON_RUNTIME.search(f) for f in files):
+            found.append(sha)
+    return found
+
+
 def collect_source() -> dict[str, Any]:
     """What only the Mac can say about each app's source."""
     apps: dict[str, Any] = {}
@@ -913,6 +943,8 @@ def collect_source() -> dict[str, Any]:
         apps[app.name] = {
             "repo": repo_state(app),
             "history": history.split() if rc == 0 else [],
+            "nonruntime": non_runtime_commits(registry.repo_path(app), HISTORY_DEPTH)
+            if rc == 0 else [],
             "config_sha": local_config_sha(app),
             "config_sha_head": local_config_head_sha(app),
         }

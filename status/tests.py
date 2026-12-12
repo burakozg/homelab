@@ -314,6 +314,21 @@ class TestServerSideChecks(unittest.TestCase):
         out = self._revision("d" * 40, ["d" * 40, "c" * 40, "b" * 40])
         self.assertEqual((out["state"], out["commits_ahead"]), ("behind", 2))
 
+    def test_newer_commits_that_cannot_change_the_image_are_not_behind(self) -> None:
+        source = {"repo": {"head": "d" * 40}, "history": ["d" * 40, "c" * 40, "b" * 40],
+                  "nonruntime": ["d" * 40, "c" * 40]}
+        out = collect.deployed_revision(collect.APPS[0], {"image": "img"}, self.LABELS, source)
+        self.assertEqual(out["state"], "in-sync")
+        source["nonruntime"] = ["d" * 40]
+        out = collect.deployed_revision(collect.APPS[0], {"image": "img"}, self.LABELS, source)
+        self.assertEqual((out["state"], out["commits_ahead"]), ("behind", 1))
+
+    def test_non_runtime_paths(self) -> None:
+        for f in ("README.md", "docs/a.txt", "tests/t.py", "deploy.lib.sh", ".gitignore", "x/y.md"):
+            self.assertTrue(collect._NON_RUNTIME.search(f), f)
+        for f in ("app/main.py", "config.yaml", "Dockerfile", "deploy"):
+            self.assertFalse(collect._NON_RUNTIME.search(f), f)
+
     def test_matching_head_is_in_sync(self) -> None:
         self.assertEqual(self._revision("b" * 40, ["b" * 40])["state"], "in-sync")
 

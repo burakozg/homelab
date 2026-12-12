@@ -248,6 +248,10 @@ remember. A bare `./deploy` does the whole correct thing for that project.
 Projects keep extra verbs of their own where they earn one (`mac`, `data-pull`,
 `sync-check`, `proxy`, `backup`, `relay`).
 
+### Deploys refuse a dirty tree
+
+`nas_ship_image` stops when the repo has uncommitted changes, because the image would be labelled `<sha>-dirty` and show as drift on the status page for ever. Commit, then deploy; `NAS_ALLOW_DIRTY=1 ./deploy` ships a test deploy anyway. After `apply` the library also asks the server to collect and queues a status refresh, so the page is current within about a minute.
+
 ### `LIFECYCLE`, declared per project
 
 Every project is now **`LIFECYCLE=compose`**: `apply` ships the compose file and runs
@@ -618,6 +622,8 @@ what each side can see:
   test suites and outdated packages. The package count is read from the image the
   container actually runs on the server (a throwaway container lists what is
   installed, PyPI says what is newest), not from a venv on the Mac.
+  "Commits behind" ignores newer commits that only touch docs, tests or
+  `deploy.lib.sh`, which cannot change what the image runs.
 
 ```sh
 ./status.sh            # send the source state, pull the server's results, print
