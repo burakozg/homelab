@@ -29,6 +29,14 @@ The adapter address and MQTT password are injected from `.env` through
 - HA: Settings, Devices & services, MQTT, broker = shim address, port 1883,
   user `ha`. Devices then appear through Z2M's `homeassistant: enabled`.
 
+## Radio channel
+
+Zigbee runs on **channel 20**, not Z2M's default 11. The SLZB's other radio is the
+Thread border router and Thread also sits on channel 11, a few centimetres away, so
+the two interfere. `configuration.yaml` here is a seed, so the value only applies to
+a fresh install; on a running one, changing the channel in `data/configuration.yaml`
+makes every paired device rejoin or be re-paired, so do it on purpose.
+
 ## The adapter's socket whitelist
 
 The SLZB has an **IP whitelist for its sockets** (Security options, up to 3

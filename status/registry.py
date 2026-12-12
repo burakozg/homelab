@@ -229,6 +229,20 @@ APPS: tuple[App, ...] = (
         app_dir="/share/Container/shortlist",
     ),
     App(
+        name="storyteller",
+        # No vault integration: it plays prepared story packages.
+        expect_vault_db=None,
+        repo="storyteller",
+        container="storyteller",
+        # On homelab-internal only; the player is open on the home network and
+        # /parent* is behind the central login.
+        ip_var=None,
+        traefik_host="storyteller",
+        port=80,
+        health="/healthz",
+        app_dir="/share/Container/storyteller",
+    ),
+    App(
         name="homelab-auth",
         # The login service itself — nothing to check against the vault, and
         # no LLM model to report.

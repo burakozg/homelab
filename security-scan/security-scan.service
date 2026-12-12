@@ -1,0 +1,12 @@
+[Unit]
+Description=Weekly network and code security scan
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/security-scan run
+TimeoutStartSec=3h
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=60%

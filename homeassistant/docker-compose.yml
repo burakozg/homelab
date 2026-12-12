@@ -6,7 +6,7 @@ name: homeassistant
 
 services:
   homeassistant:
-    image: homeassistant/home-assistant@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2
+    image: homeassistant/home-assistant@sha256:fabc5f84d03dec802ed41cf744f6b66440d5b02a93ab5760d30e6b18d0abd630
     container_name: home-assistant-1
     restart: unless-stopped
     environment:

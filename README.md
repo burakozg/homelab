@@ -7,9 +7,10 @@ projects converged on the same handful of solutions to the same handful of
 problems, and that's worth writing down once instead of many times.
 
 Almost nothing here is a deploy target: there's no shared code and no CI. It's
-a reference doc plus a directory — with one exception, [`governance/`](governance/),
+a reference doc plus a directory — with two exceptions: [`governance/`](governance/),
 a small static site (status, architecture, models) served behind the central
-login. The reverse proxy, voice services, Home Assistant and the server's own
+login, and [`llm-manager/`](llm-manager/), the registry that says which model each
+kind of AI work uses. The reverse proxy, voice services, Home Assistant and the server's own
 setup also keep their files here ([`traefik/`](traefik/), [`wyoming/`](wyoming/),
 [`homeassistant/`](homeassistant/), [`server/`](server/), [`m920q-backup/`](m920q-backup/)).
 
@@ -25,6 +26,7 @@ setup also keep their files here ([`traefik/`](traefik/), [`wyoming/`](wyoming/)
 | **intake-digest** | A generic intake queue: takes a video or PDF link from a queue note (PDFs can also be uploaded on a login-gated page), gets the text, and writes a summarised Obsidian note. Formerly `video-digest`. | [intake-digest](https://github.com/burakozg/intake-digest) |
 | **vault-ask** | Answers questions against the Obsidian vault (semantic retrieval plus the link graph), read-only — the web is only a labelled fallback. | [vault-ask](https://github.com/burakozg/vault-ask) |
 | **shortlist** | A decision workspace for buying things: one persistent research conversation per decision, alongside a living comparison document it proposes edits to. | not yet published |
+| **storyteller** | Interactive picture stories for a young child, steered by tapping answer buttons. | [storyteller](https://github.com/burakozg/storyteller) |
 | **homelab-auth** | One login for the homelab: replaces five apps' separate admin-panel keys with a single session, checked by Traefik's `forwardAuth` in front of each. See its own README for the DNS/cookie-domain mechanics. | [homelab-auth](https://github.com/burakozg/homelab-auth) |
 
 (Links assume each repo is published under this name — update if you named
@@ -100,8 +102,8 @@ enough that they cost real debugging time across more than one project
 ### A second, private network for apps behind central login
 
 Several apps (`shortlist`, `podcast-digest`, `vault-ask`, `security-digest`,
-`news-digest`, `taster-admin`, `family-calendar`, plus the `governance` site and
-the `homelab-jobs` container) have moved off individual qnet addresses
+`news-digest`, `taster-admin`, `family-calendar`, plus the `governance` site,
+the `llm-manager` registry and the `homelab-jobs` container) have moved off individual qnet addresses
 onto `homelab-internal`, a single plain Docker bridge shared with Traefik via
 `docker network connect` — created once, not owned by any one project's
 compose file. See `homelab-auth/README.md` for why (in short: `Traefik →
@@ -179,6 +181,53 @@ cover "reachable when I'm not home" without ever exposing the server directly:
    public DNS name that resolves to a private LAN address. Lets a
    cloud-hosted PWA embed the home app in an iframe — browsers require
    HTTPS for that — without opening a port (Family Calendar).
+
+## Which model runs what: the LLM manager
+
+Every app used to name its own models in its own `config.yaml`, so retiring one
+(Gemini 2.5 Flash, December 2026) meant finding and redeploying every app that
+used it. [`llm-manager/`](llm-manager/README.md) is the one place that maps
+*kinds of work* to models.
+
+- An app names a **task** (`security-digest/news` + `digest`). The manager maps
+  it to a **profile**: a kind of work (`llm`, `vision`, `embedding`, `asr`, `tts`)
+  at a complexity tier (`light`, `standard`, `heavy`) with an ordered model chain.
+  11 profiles cover today's 19 tasks. The admin page is
+  `https://llm-manager.<domain>`, behind the central login.
+- It is a **registry, not a proxy**. It never sees a prompt; apps still call
+  OpenRouter or Ollama themselves, so an outage stops nothing. Each app asks at
+  start-up, caches the answer on disk, and falls back to the cache and then to
+  its own `config.yaml` when the manager cannot be reached (taster asks every
+  minute instead, so a change there applies without a restart).
+- The registry outranks an app's own console overrides, and sits below
+  environment variables. Speech-to-text model names are managed too (they must match
+  what the speech server has loaded, so they live in one place). Left in each app's
+  own config on purpose: text-to-speech and vault-ask's embedding model (changing it
+  means re-indexing the vault). No Gemini model is a primary anywhere.
+- Apps reach it as `http://llm-manager:8080` on `homelab-internal`; the
+  `llm_client.py` each app carries is a vendored copy, watched by
+  `llm-manager/vendor-check.sh`. The registry file
+  (`/share/Container/llm-manager/data/state.json`) is in the nightly server
+  archive.
+- taster's worker is deliberately isolated from the shared network, so
+  `taster-admin` refreshes the answers on disk for it.
+
+The Models page on the governance site shows the live mapping and which tasks are
+actually asking for it ("own config" = the app is not wired up or not deployed
+yet).
+
+## Weekly security scan
+
+[`security-scan/`](security-scan/) runs on the server as a systemd timer (Sunday
+04:00, after the 02:30 backup). It scans the LAN subnets with nmap and compares the
+open ports with last week's, and runs trivy over every running image and over the
+app directories (vulnerable dependencies in lock files, secrets lying in files,
+risky compose settings). Secret values never reach the report or the mail, only
+the file and the rule that matched. The mail lists what is new since the last scan;
+the full list is `/var/lib/security-scan/latest.json`. `security-scan check` fails
+when the last scan is missing, failed or older than nine days. Install or update
+with `security-scan/install.sh` (real subnets and mail settings in the git-ignored
+`.deploy.env`). Its first catch was a critical `certifi` CVE in family_calendar.
 
 ## Deploying: one contract, every repo
 
@@ -566,7 +615,9 @@ what each side can see:
   image is behind the source, config drift, vault destination.
 - **Mac** (`com.homelab.status-fast`, every 30 min; `status-slow`, daily 04:00):
   what exists only here — each repo's HEAD and unpushed work (`source.json`),
-  test suites and outdated packages.
+  test suites and outdated packages. The package count is read from the image the
+  container actually runs on the server (a throwaway container lists what is
+  installed, PyPI says what is newest), not from a venv on the Mac.
 
 ```sh
 ./status.sh            # send the source state, pull the server's results, print
@@ -639,9 +690,10 @@ The NAS renders the **Status** page itself, from the jobs container's `live.json
 merged with the Mac's pushed snapshots (`homelab-jobs` writes `site/index.html`;
 the governance nginx serves it from a read-only `live` mount). The Mac publishes
 only **Architecture** (hand-maintained board, `governance/content/`) and
-**Models** (the model ids read from each repo's `config.yaml`, checked against a
-hardware table, so a newly configured model that nobody assessed shows up as
-"not in table"), after the daily slow run. All behind Traefik's
+**Models** (the model ids read from each repo's `config.yaml` with what each is used
+for and its parameter count, checked against a hardware table, so a newly
+configured model that nobody assessed shows up as "not in table"; plus the LLM
+manager's central mapping, copied from the server at publish time), after the daily slow run. All behind Traefik's
 `homelabAuth-forward` — the same single login as the apps. See
 [`governance/README.md`](governance/README.md) and
 [`nas-jobs/README.md`](nas-jobs/README.md).

@@ -106,5 +106,13 @@ class Architecture(unittest.TestCase):
         self.assertNotIn("@@", build.architecture_page())
 
 
+
+class LlmPageTest(unittest.TestCase):
+    def test_llm_page_has_nav_and_proxied_calls(self):
+        html = build.llm_page()
+        self.assertIn('href="/llm"', html)
+        self.assertIn("/llm/api/v1/state", html)
+        self.assertNotIn("'/v1/", html)
+
 if __name__ == "__main__":
     unittest.main()

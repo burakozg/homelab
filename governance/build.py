@@ -42,6 +42,7 @@ PAGES = (
     ("index.html", "/", "Status"),
     ("architecture.html", "/architecture", "Architecture"),
     ("models.html", "/models", "Models"),
+    ("llm.html", "/llm", "LLM manager"),
 )
 
 NAV_CSS = """
@@ -291,6 +292,22 @@ def models_page() -> str:
     return page("models.html", "Models", "", body)
 
 
+def llm_page() -> str:
+    """The LLM manager's admin page, inside the governance frame.
+
+    The page itself is llm-manager/admin.html (one source); here it only gets the
+    shared navigation, and its calls are pointed at /llm/api/, which nginx hands
+    to the manager. The login in front of this host is what authorises writes.
+    """
+    src = (HERE.parent / "llm-manager" / "admin.html").read_text(encoding="utf-8")
+    css = re.search(r"<style>(.*?)</style>", src, re.S).group(1)
+    body = re.search(r"</style></head><body>(.*?)<script>", src, re.S).group(1)
+    js = re.search(r"<script>(.*?)</script>", src, re.S).group(1).replace("'/v1/", "'/llm/api/v1/")
+    # Its page-wide rules would restyle the shared nav; scope them to the content.
+    css = css.replace("body{margin:0;", "body{").replace("*{box-sizing:border-box}", "*{box-sizing:border-box}")
+    return page("llm.html", "LLM manager", css, body, js)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=HERE / "deploy-out" / "site")
@@ -300,7 +317,7 @@ def main() -> int:
     if args.status_only:
         built = {"index.html": status_page()}
     else:
-        built = {"architecture.html": architecture_page(), "models.html": models_page()}
+        built = {"architecture.html": architecture_page(), "models.html": models_page(), "llm.html": llm_page()}
     for name, text in built.items():
         # Write beside, then rename: nginx serves this file while it is replaced.
         tmp = args.out / f".{name}.tmp"

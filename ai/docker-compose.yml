@@ -31,7 +31,7 @@ services:
   # Text to speech for the podcast digest's weekly audio.
   kokoro:
     <<: *common
-    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.8.0
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0
     container_name: kokoro
     environment:
       # Match the CPU limit: more threads than cores allowed halves the speed.

@@ -67,6 +67,7 @@ podcast-digest/deploy-out/docker-compose.nas.yml|podcast-digest/docker-compose.y
 homelab/README.md|homelab/README.md
 homelab/nas-jobs/README.md|homelab/nas-jobs.md
 homelab/governance/README.md|homelab/governance.md
+homelab/llm-manager/README.md|homelab/llm-manager.md
 clippings-topics/README.md|clippings-topics/README.md
 intake-digest/README.md|video-digest/README.md
 intake-digest/deploy-out/docker-compose.nas.yml|video-digest/docker-compose.yaml.md

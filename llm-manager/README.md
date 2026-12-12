@@ -35,14 +35,16 @@ config is the fallback, and the registry outranks that app's console overrides):
 | app | tasks it takes from the manager | still its own config |
 |---|---|---|
 | security-digest | `digest` (both instances) | |
-| podcast-digest | `triage`, `summary` (primary model only) | speech-to-text, text-to-speech |
-| intake-digest | `chunk-summary`, `final-summary`, `scanned-pdf` (whole chain) | speech-to-text |
+| podcast-digest | `triage`, `summary`, `transcribe` (primary model only; the model name for speech) | text-to-speech |
+| intake-digest | `chunk-summary`, `final-summary`, `scanned-pdf` (whole chain), `transcribe`, `transcribe-accurate` (model names) | |
 | shortlist | `chat`, `extract` (whole chains, with `max_tokens`) | |
 | vault-ask | `answer`, `rerank` | `embed`: changing it means re-indexing the whole vault |
 | taster | `photo`, `research`, `reasoning` | |
 
-Speech-to-text and text-to-speech stay local because they are tied to what the
-host can run, not to a price or quality choice. All apps except taster read the
+Text-to-speech and vault-ask's embedding stay local: the first is not a model choice
+yet, the second means re-indexing the vault. Speech-to-text *names* are managed, but
+they must match what the speech server (`speaches`) has loaded, or it 404s silently:
+change the registry and the server together. All apps except taster read the
 registry at start-up and need a restart to pick up a change; taster re-asks every
 minute. taster's worker is deliberately isolated from the shared network, so
 `taster-admin` keeps the answers fresh on disk for it.
@@ -64,6 +66,42 @@ Reads are open on `homelab-internal`; writes are refused unless the request came
 through Traefik (it sets `X-Forwarded-Host`, and the login sits in front).
 
 `python3 tests.py` runs the tests.
+
+## Operating it
+
+- **Change a model:** admin page, edit the profile's lines (first line wins), save.
+  Every task using that profile moves. Apps read at start-up, so restart them to
+  pick it up (taster re-asks every minute).
+- **A model is retired upstream:** replace it in the profile once. Find what
+  still names it with the governance Models page, which lists every configured
+  model and flags any the hardware table does not know.
+- **`seed.json` is only read the first time.** The live registry is
+  `/share/Container/llm-manager/data/state.json`; editing the seed later changes
+  nothing there (it did bite once: the seed still named a retired model after the
+  apps had moved on). Edit the admin page, and keep the seed roughly in step for
+  a rebuild from scratch.
+- **Wiring in a new app:** add a task on the admin page, copy `llm_client.py` in,
+  add it to `vendor-check.sh`, give the container `LLM_MANAGER_URL` and
+  `homelab-internal`, and read it where the app picks its model. The existing
+  apps are the patterns: pydantic settings source (vault-ask, podcast-digest,
+  intake-digest, shortlist), a loader step (security-digest), a lookup function
+  with a short cache (taster).
+- **Backup/restore:** `state.json` is in the nightly server archive; restoring is
+  putting the file back and restarting the container. Lose it entirely and the
+  container re-seeds from `seed.json`.
+- **Writes from a shell** (the admin page is the normal way): from inside the
+  container, `PUT /v1/profiles/<name>` or `/v1/assignments` with any
+  `X-Forwarded-Host` header.
+- **Rejected on purpose:** a profile still assigned to a task cannot be deleted;
+  an unassigned task answers 404, and clients then keep their own config (a stale
+  cache does not bring it back).
+
+## Consolidating profiles
+
+The profiles started as a mirror of what each app did on its own. [`CONSOLIDATION.md`](CONSOLIDATION.md)
+records the December 2026 consolidation (16 profiles to 11, no Gemini primary,
+speech models managed): what was decided, what changes model when each app is
+deployed, what was deliberately left alone, and how to roll back.
 
 ## Limits
 

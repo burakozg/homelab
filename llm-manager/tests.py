@@ -50,18 +50,18 @@ class Api(unittest.TestCase):
 
     def test_resolve_and_unassigned(self):
         code, r = call(f"{self.url}/v1/resolve?app=security-digest/news&task=digest")
-        self.assertEqual((code, r["profile"]), (200, "digest-light"))
+        self.assertEqual((code, r["profile"]), (200, "light-json"))
         self.assertEqual(call(f"{self.url}/v1/resolve?app=x&task=y")[0], 404)
 
     def test_writes_need_the_gated_hostname(self):
-        body = {"app": "a", "task": "t", "profile": "triage"}
+        body = {"app": "a", "task": "t", "profile": "asr"}
         self.assertEqual(call(f"{self.url}/v1/assignments", "PUT", body)[0], 403)
         self.assertEqual(call(f"{self.url}/v1/assignments", "PUT", body, self.via)[0], 200)
 
     def test_change_a_profile_changes_every_task_using_it(self):
-        p = self.store.snapshot()["profiles"]["digest-light"]
+        p = self.store.snapshot()["profiles"]["light-json"]
         p["chain"] = [{"provider": "openrouter", "model": "vendor/new"}]
-        self.assertEqual(call(f"{self.url}/v1/profiles/digest-light", "PUT", p, self.via)[0], 200)
+        self.assertEqual(call(f"{self.url}/v1/profiles/light-json", "PUT", p, self.via)[0], 200)
         for inst in ("news", "security"):
             _, r = call(f"{self.url}/v1/resolve?app=security-digest/{inst}&task=digest")
             self.assertEqual(r["chain"][0]["model"], "vendor/new")
@@ -70,10 +70,10 @@ class Api(unittest.TestCase):
         bad = {"kind": "llm", "tier": "light", "chain": [{"provider": "nope", "model": "x"}]}
         self.assertEqual(call(f"{self.url}/v1/profiles/p1", "PUT", bad, self.via)[0], 400)
         self.assertEqual(call(f"{self.url}/v1/assignments", "PUT", {"app": "a", "task": "t", "profile": "ghost"}, self.via)[0], 400)
-        self.assertEqual(call(f"{self.url}/v1/profiles/triage", "DELETE", headers=self.via)[0], 400)  # in use
+        self.assertEqual(call(f"{self.url}/v1/profiles/light-json", "DELETE", headers=self.via)[0], 400)  # in use
 
     def test_state_survives_a_restart_and_seed_is_not_reapplied(self):
-        call(f"{self.url}/v1/assignments", "PUT", {"app": "a", "task": "t", "profile": "triage"}, self.via)
+        call(f"{self.url}/v1/assignments", "PUT", {"app": "a", "task": "t", "profile": "asr"}, self.via)
         again = manager.Store(Path(self.tmp.name) / "state.json", HERE / "seed.json")
         self.assertIn("a|t", again.state["assignments"])
 
@@ -93,11 +93,11 @@ class Client(unittest.TestCase):
 
     def test_manager_then_cache_then_nothing(self):
         r = self.ask()
-        self.assertEqual((r["source"], r["chain"][0]["model"]), ("manager", "qwen/qwen3.7-flash"))
+        self.assertEqual((r["source"], r["chain"][0]["model"]), ("manager", "mistralai/mistral-small-3.2-24b-instruct"))
         self.srv.shutdown()
         self.srv.server_close()
         r = self.ask()
-        self.assertEqual((r["source"], r["chain"][0]["model"]), ("cache", "qwen/qwen3.7-flash"))
+        self.assertEqual((r["source"], r["chain"][0]["model"]), ("cache", "mistralai/mistral-small-3.2-24b-instruct"))
         self.assertIsNone(llm_client.resolve("other/app", "task", self.cache, self.url, timeout=1))
 
     def test_no_url_and_corrupt_cache_both_mean_use_local_config(self):

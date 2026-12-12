@@ -7,7 +7,8 @@ the central login.
 |---|---|---|
 | **Status** `/` | the NAS's `live.json` + the Mac's snapshots, rendered on the NAS (`../nas-jobs`) | every 30 min, by `homelab-jobs` |
 | **Architecture** `/architecture` | `content/architecture.{html,css}`, by hand | when you edit it and `./deploy publish` |
-| **Models** `/models` | each repo's `config.yaml` + `content/models-hardware.html` | daily, by the Mac's slow run |
+| **Models** `/models` | each repo's `config.yaml` (what each model is used for, its parameter count) + `content/models-hardware.html` + the LLM manager's registry | daily, by the Mac's slow run; `publish` pulls the registry over ssh |
+| **LLM manager** `/llm` | the manager's own `admin.html` (one source), wrapped in this nav; its calls go through nginx (`/llm/api/`) to `llm-manager:8080`, with `X-Forwarded-Host` set, so the login in front of this host is what authorises edits | on every `publish` (page); live data on every load |
 
 ## How it fits together
 
@@ -27,6 +28,13 @@ Browser ─▶ Traefik ─forwardAuth─▶ homelab-auth ─▶ `governance` (ng
   only on `homelab-internal`, so Traefik is the only way in.
 - **Staleness is visible.** Ages are recomputed in the browser; a red banner
   appears when the snapshot is older than the collector's own threshold.
+- **The Models page shows the central mapping.** `publish` copies the
+  `llm-manager`'s `state.json` into `deploy-out/llm-state.json` and `build.py`
+  renders it as "Central mapping": task, profile, models, and when the task last
+  asked (or "own config" if the app is not using it yet). No registry copy, no
+  section; the page still builds. The "used for" column comes from `TASKS` in
+  `build.py`, hand-maintained, and a test fails when a configured model has no
+  entry; parameter counts are read from the hardware table.
 - **The Models page cannot silently drift.** Model ids come from the config files
   at build time; any id the hardware table does not mention is flagged. It reports
   the *configured* value — an env var on the NAS can still override it, which the

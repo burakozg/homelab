@@ -25,3 +25,6 @@ m920q-backup/.deploy.env
 
 # real addresses for the server setup
 server/.deploy.env
+
+# security scan: real deploy values
+security-scan/.deploy.env

@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly security scan, Sunday night after the 02:30 backup
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

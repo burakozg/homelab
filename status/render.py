@@ -114,30 +114,28 @@ def _app_rows(fast: dict[str, Any]) -> str:
 
 
 def _vault_rows(fast: dict[str, Any]) -> str:
+    """One row per vault database: what is in it and when it was last dumped."""
+    dbs = (fast.get("vault", {}).get("databases") or {})
+    dumps = (fast.get("backups", {}).get("databases") or {})
     rows = []
-    for db, r in sorted((fast.get("vault", {}).get("databases") or {}).items()):
+    for db in sorted(set(dbs) | set(dumps)):
+        r, d = dbs.get(db) or {}, dumps.get(db)
         live, tombs = r.get("live"), r.get("tombstones")
         # Live notes and tombstones in one cell, because CouchDB's own
         # doc_count is the sum of both and reads as a note count when it is not.
         notes = f"{live:,}" if isinstance(live, int) else "—"
         extra = f"<small>+{tombs:,} deleted</small>" if tombs else ""
         conf, dupes = r.get("conflicts") or 0, r.get("duplicate_suffixed") or 0
+        if d:
+            backup = _chip(f"{d['age_hours']:.0f} h old", "bad" if d.get("stale") else "good")
+            size = f"{d['bytes'] / 1e6:.1f} MB"
+        else:
+            backup, size = _chip("no backup", "bad"), "—"
         rows.append(
             f'<tr><th scope="row">{e(db)}</th><td>{notes}{extra}</td>'
             f"<td>{_chip(str(conf), 'good' if not conf else 'bad')}</td>"
-            f"<td>{_chip(str(dupes), 'good' if not dupes else 'warn')}</td></tr>"
-        )
-    return "\n".join(rows)
-
-
-def _backup_rows(fast: dict[str, Any]) -> str:
-    rows = []
-    for db, r in sorted((fast.get("backups", {}).get("databases") or {}).items()):
-        age = _chip(f"{r['age_hours']:.0f} h old", "bad" if r.get("stale") else "good")
-        rows.append(
-            f'<tr><th scope="row">{e(db)}</th><td>{age}</td>'
-            f"<td>{r['bytes'] / 1e6:.1f} MB</td>"
-            f"<td><small>{e(r['file'])}</small></td></tr>"
+            f"<td>{_chip(str(dupes), 'good' if not dupes else 'warn')}</td>"
+            f"<td>{backup}</td><td>{size}</td></tr>"
         )
     return "\n".join(rows)
 
@@ -415,11 +413,9 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
         att_html = ('<li class="good"><span class="dot"></span>Nothing needs action.</li>\n'
                     + att_html)
 
-    backup_rows = _backup_rows(fast) or '<tr><td colspan="4" class="none">no backups found</td></tr>'
-
     offsite_rows = _offsite_rows(fast) or '<tr><td colspan="3" class="none">no check results</td></tr>'
 
-    vault_rows = _vault_rows(fast) or '<tr><td colspan="4" class="none">vault not reachable</td></tr>'
+    vault_rows = _vault_rows(fast) or '<tr><td colspan="6" class="none">vault not reachable</td></tr>'
 
     test_rows = []
     for name in sorted(set(tests) | set(slow.get("packages") or {}) | set(code_by_repo)):
@@ -475,6 +471,16 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
 </section>
 
 <section class="scroll">
+  <h2>Vault <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
+  <table>
+    <thead><tr><th>database</th><th>live notes</th><th>conflicts</th><th>duplicates</th><th>last backup</th><th>backup size</th></tr></thead>
+    <tbody>
+{vault_rows}
+    </tbody>
+  </table>
+</section>
+
+<section class="scroll">
   <h2>Applications <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
   <table>
     <thead><tr><th>app</th><th>health</th><th>container</th><th>deployed code</th><th>repo</th></tr></thead>
@@ -484,35 +490,15 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
   </table>
 </section>
 
-<div class="tables">
-  <section class="scroll">
-    <h2>Backups <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
-    <table>
-      <thead><tr><th>database</th><th>age</th><th>size</th><th>file</th></tr></thead>
-      <tbody>
-{backup_rows}
-      </tbody>
-    </table>
-  </section>
-  <section class="scroll">
-    <h2>Backup health <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
-    <table>
-      <thead><tr><th>check</th><th>result</th><th>detail</th></tr></thead>
-      <tbody>
+<section class="scroll">
+  <h2>Backup health <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
+  <table>
+    <thead><tr><th>check</th><th>result</th><th>detail</th></tr></thead>
+    <tbody>
 {offsite_rows}
-      </tbody>
-    </table>
-  </section>
-  <section class="scroll">
-    <h2>Vault <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
-    <table>
-      <thead><tr><th>database</th><th>live notes</th><th>conflicts</th><th>duplicates</th></tr></thead>
-      <tbody>
-{vault_rows}
-      </tbody>
-    </table>
-  </section>
-</div>
+    </tbody>
+  </table>
+</section>
 
 <section class="scroll">
   <h2>Source, tests and dependencies <em>{e(slow_age)}{' — stale' if slow_stale else ''}</em></h2>
@@ -529,7 +515,7 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
   the running containers and the source they were built from. Live signals refresh every
   30&nbsp;minutes; tests and package checks run daily and are cached, so each carries its own
   timestamp above. <strong>An age shown in red means the collector has not run, not that the
-  value is bad.</strong> Package counts are outdated-versions, not vulnerabilities.
+  value is bad.</strong> Package counts are outdated versions inside the images running on the server (pip, setuptools and wheel excluded), not vulnerabilities.
   Line counts come from <code>git ls-files</code>, so they are what is committed — no
   dependencies, no lockfiles, no build output — and exclude {total_docs:,} lines of Markdown
   counted separately. <code>deploy.lib.sh</code> is vendored byte-identically into every

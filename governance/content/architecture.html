@@ -377,6 +377,13 @@
         <dd><b>A real Let's Encrypt cert via DNS-01</b> for a public name resolving to a private address — lets a cloud-hosted PWA iframe the home app, without a port. Family Calendar only, for its fixed-IP e-ink hardware.</dd>
       </div>
     </dl>
+    <dl class="rules" style="grid-column:2">
+      <h2>Which model runs what</h2>
+      <div class="rule">
+        <dt>LLM MANAGER</dt>
+        <dd><b>One registry maps each kind of AI work to a model.</b> Apps ask it which model to use and still call OpenRouter or Ollama themselves, so it is a lookup, not a proxy: if it is down they use the last answer they cached, then their own config. Admin page behind the login; the live mapping is on the Models page.</dd>
+      </div>
+    </dl>
   </footer>
 </div>
 

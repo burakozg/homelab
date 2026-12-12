@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Weekly network and code security scan of the Docker server. Runs as root.
+
+  security-scan run        scan, compare with last week, mail, write the report
+  security-scan check      exit 1 if the last scan is missing, failed or too old
+  security-scan mailtest   send a test mail
+
+Network: nmap (container, host network) over NETWORKS, compared with the open
+ports seen last week. Code: trivy over every running container image (known
+vulnerabilities), and over CODE_DIRS (vulnerable dependencies in lock files,
+secrets lying in files, risky compose settings). Secret values are never
+written to the report or the mail, only the file and the rule that matched.
+
+Reports: /var/lib/security-scan/<date>.json and latest.json. The mail lists what
+is new since the previous scan; everything still open is in the report.
+"""
+import json, os, smtplib, socket, ssl, subprocess, sys, time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from email.message import EmailMessage
+
+CONF = "/etc/security-scan.conf"
+DIR = "/var/lib/security-scan"
+MAX_AGE = 9 * 86400
+SEVERITIES = "HIGH,CRITICAL"
+
+
+def read_env(path):
+    values = {}
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip().strip("\"'")
+    return values
+
+
+def sh(cmd, timeout):
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if p.returncode != 0:
+        raise RuntimeError(f"{cmd[0]} {cmd[1]} failed: {p.stderr.strip()[-300:]}")
+    return p.stdout
+
+
+# ---- network ---------------------------------------------------------------
+
+def parse_nmap(xml_text):
+    """{ip: {"name": str, "ports": {"22/tcp": "ssh OpenSSH 9.2"}}} for hosts that are up."""
+    hosts = {}
+    for h in ET.fromstring(xml_text).iter("host"):
+        st = h.find("status")
+        if st is None or st.get("state") != "up":
+            continue
+        ip = next((a.get("addr") for a in h.findall("address") if a.get("addrtype") == "ipv4"), None)
+        if not ip:
+            continue
+        name = next((n.get("name") for n in h.iter("hostname")), "")
+        ports = {}
+        for p in h.iter("port"):
+            if p.find("state").get("state") != "open":
+                continue
+            svc = p.find("service")
+            desc = " ".join(x for x in (svc.get("name"), svc.get("product"), svc.get("version"))
+                            if svc is not None and x) if svc is not None else ""
+            ports[f"{p.get('portid')}/{p.get('protocol')}"] = desc
+        hosts[ip] = {"name": name, "ports": ports}
+    return hosts
+
+
+def scan_network(conf):
+    cmd = ["docker", "run", "--rm", "--net=host", "--cap-add=NET_RAW", "--cap-add=NET_ADMIN",
+           conf["NMAP_IMAGE"], "-sS", "-sV", "--version-light", "-T3", "--open", "-oX", "-"]
+    cmd += conf["NETWORKS"].split()
+    return parse_nmap(sh(cmd, 3600))
+
+
+def network_findings(hosts):
+    return {f"net|{ip}|{port}": {"scope": "network", "target": ip, "id": port,
+                                  "title": f"open {port} {desc}".strip(),
+                                  "severity": "INFO"}
+            for ip, h in hosts.items() for port, desc in h["ports"].items()} | {
+            f"net|{ip}|host": {"scope": "network", "target": ip, "id": "host",
+                               "title": f"host up {h['name']}".strip(), "severity": "INFO"}
+            for ip, h in hosts.items()}
+
+
+# ---- code ------------------------------------------------------------------
+
+def trivy(args, mounts, conf, timeout=3600):
+    cmd = ["docker", "run", "--rm", "-v", "security-scan-trivy:/root/.cache"]
+    for m in mounts:
+        cmd += ["-v", m]
+    cmd += [conf["TRIVY_IMAGE"]] + args + ["--format", "json", "--quiet", "--severity", SEVERITIES]
+    return json.loads(sh(cmd, timeout) or "{}")
+
+
+def trivy_findings(report, scope, target_prefix=""):
+    out = {}
+    for res in report.get("Results") or []:
+        t = f"{target_prefix}{res.get('Target', '')}"
+        for v in res.get("Vulnerabilities") or []:
+            fix = v.get("FixedVersion") or "no fix"
+            fid = f"{v['VulnerabilityID']} {v['PkgName']}"
+            out[f"{scope}|{t}|{fid}"] = {
+                "scope": scope, "target": t, "id": fid, "severity": v.get("Severity", ""),
+                "title": f"{v['PkgName']} {v.get('InstalledVersion', '')} (fixed: {fix})"}
+        for s in res.get("Secrets") or []:   # never the matched text
+            out[f"{scope}|{t}|{s['RuleID']}:{s.get('StartLine')}"] = {
+                "scope": scope, "target": t, "id": f"secret {s['RuleID']}",
+                "severity": s.get("Severity", ""), "title": f"{s.get('Title', 'secret')} line {s.get('StartLine')}"}
+        for m in res.get("Misconfigurations") or []:
+            if m.get("Status") == "FAIL":
+                out[f"{scope}|{t}|{m['ID']}"] = {
+                    "scope": scope, "target": t, "id": m["ID"],
+                    "severity": m.get("Severity", ""), "title": m.get("Title", "")}
+    return out
+
+
+def running_images():
+    """{image id: name}. Scanning by id always resolves locally, even for an
+    image whose tag moved on or that a container only knows by id."""
+    out = {}
+    ids = sh(["docker", "ps", "-q"], 60).split()
+    for line in sh(["docker", "inspect", "--format", "{{.Image}} {{.Config.Image}}"] + ids, 60).splitlines():
+        iid, name = line.split(None, 1)
+        out.setdefault(iid, name)
+    return out
+
+
+def scan_code(conf):
+    found, errors = {}, []
+    for iid, image in running_images().items():
+        try:
+            present = subprocess.run(["docker", "image", "inspect", iid], capture_output=True).returncode == 0
+            if not present:
+                # The container runs an image that has since been replaced under
+                # its tag (rebuilt, never recreated): scan the current one instead.
+                found[f"image|{image}|stale"] = {
+                    "scope": "image", "target": image, "id": "stale container",
+                    "severity": "HIGH", "title": "container runs an older build than the current image; recreate it"}
+            rep = trivy(["image", "--scanners", "vuln", "--ignore-unfixed", iid if present else image],
+                        ["/var/run/docker.sock:/var/run/docker.sock"], conf)
+            found |= trivy_findings(rep, "image", f"{image} ")
+        except Exception as e:
+            errors.append(f"image {image}: {e}"[:400])
+    for d in conf["CODE_DIRS"].split():
+        try:
+            rep = trivy(["fs", "--scanners", "vuln,secret,misconfig", "--skip-dirs", "**/data",
+                         "--skip-dirs", "**/node_modules", "--skip-dirs", "**/.venv", "/scan"],
+                        [f"{d}:/scan:ro"], conf)
+            found |= trivy_findings(rep, "code")
+        except Exception as e:
+            errors.append(f"code {d}: {e}")
+    return found, errors
+
+
+# ---- compare and report ----------------------------------------------------
+
+def diff(old, new):
+    """(new keys, gone keys). The first run (old is None) has nothing 'new'."""
+    if old is None:
+        return [], []
+    return sorted(set(new) - set(old)), sorted(set(old) - set(new))
+
+
+def compose(report, new_keys, gone_keys, first):
+    f = report["findings"]
+    sev = {}
+    for x in f.values():
+        sev[x["severity"]] = sev.get(x["severity"], 0) + 1
+    host = socket.gethostname()
+    bad = [k for k in new_keys if f[k]["severity"] in ("HIGH", "CRITICAL")]
+    new_net = [k for k in new_keys if f[k]["scope"] == "network"]
+    tag = "FIRST SCAN" if first else (f"{len(new_keys)} new" if new_keys else "nothing new")
+    subject = f"Weekly security scan {host}: {tag}"
+    if bad or new_net:
+        subject += f" ({len(bad)} high/critical, {len(new_net)} network)"
+    lines = [f"Scan finished {report['finished_at']}, took {report['seconds']}s.",
+             f"Open now: {sev.get('CRITICAL', 0)} critical, {sev.get('HIGH', 0)} high, "
+             f"{len([1 for x in f.values() if x['scope'] == 'network' and x['id'] != 'host'])} open ports "
+             f"on {len([1 for x in f.values() if x['id'] == 'host'])} hosts.", ""]
+    if first:
+        lines.append("First scan: this is the baseline, later mails list only what changes.")
+    for title, keys in (("NEW", new_keys), ("GONE", gone_keys)):
+        if keys and not first:
+            lines.append(f"{title} since the last scan ({len(keys)}):")
+            src = f if title == "NEW" else report["previous"]
+            order = {"CRITICAL": 0, "HIGH": 1}
+            for k in sorted(keys, key=lambda k: (order.get(src[k]["severity"], 2), k))[:60]:
+                x = src[k]
+                lines.append(f"  {x['severity']:8} {x['scope']:7} {x['target']}  {x['id']}  {x['title']}"[:200])
+            if len(keys) > 60:
+                lines.append(f"  ... and {len(keys) - 60} more, see the report")
+            lines.append("")
+    if report["errors"]:
+        lines += ["Scan problems (those parts were NOT checked):"] + [f"  {e}"[:300] for e in report["errors"]] + [""]
+    lines.append(f"Full report on the server: {DIR}/latest.json")
+    return subject, "\n".join(lines)
+
+
+def send(subject, body):
+    conf = read_env(CONF)
+    secrets = read_env(conf["ALERT_ENV"])
+    msg = EmailMessage()
+    msg["Subject"], msg["From"] = subject, secrets["SMTP_USER"]
+    msg["To"] = conf.get("ALERT_TO") or secrets.get("DIGEST_EMAIL_TO") or secrets["SMTP_USER"]
+    msg.set_content(body)
+    with smtplib.SMTP(conf.get("SMTP_HOST", "smtp.gmail.com"), int(conf.get("SMTP_PORT", "587")), timeout=60) as s:
+        s.starttls(context=ssl.create_default_context())
+        s.login(secrets["SMTP_USER"], secrets["SMTP_PASSWORD"])
+        s.send_message(msg)
+
+
+def write_json(path, payload):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(payload, f, indent=1)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def run():
+    conf = read_env(CONF)
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    started = time.time()
+    findings, errors = {}, []
+    try:
+        findings |= network_findings(scan_network(conf))
+    except Exception as e:
+        errors.append(f"network: {e}")
+    code, code_errors = scan_code(conf)
+    findings |= code
+    errors += code_errors
+    try:
+        with open(f"{DIR}/latest.json") as f:
+            previous = json.load(f)
+    except (OSError, ValueError):
+        previous = None
+    # A part that failed this week must not make last week's findings look "gone".
+    failed = {e.split(":")[0].split()[0] for e in errors}   # "network", "image", "code"
+    prev_f = (previous or {}).get("findings")
+    for k, v in (prev_f or {}).items():
+        if v["scope"] in failed:
+            findings.setdefault(k, v)
+    new_keys, gone_keys = diff(prev_f, findings)
+    now = datetime.now(timezone.utc)
+    report = {"finished_at": now.isoformat(timespec="seconds"), "seconds": int(time.time() - started),
+              "errors": errors, "findings": findings, "previous": prev_f or {}}
+    subject, body = compose(report, new_keys, gone_keys, previous is None)
+    out = {k: v for k, v in report.items() if k != "previous"}
+    write_json(f"{DIR}/{now:%Y-%m-%d}.json", out)
+    write_json(f"{DIR}/latest.json", out)
+    for old in sorted(f for f in os.listdir(DIR) if f[:2] == "20")[:-12]:
+        os.remove(f"{DIR}/{old}")
+    print(subject)
+    try:
+        send(subject, body)
+    except Exception as e:
+        sys.exit(f"report written, but the mail failed: {type(e).__name__}: {e}")
+    if errors:
+        sys.exit("scan incomplete:\n" + "\n".join(errors))
+
+
+def check():
+    try:
+        with open(f"{DIR}/latest.json") as f:
+            r = json.load(f)
+    except (OSError, ValueError):
+        sys.exit("no scan report yet")
+    age = time.time() - os.path.getmtime(f"{DIR}/latest.json")
+    if age > MAX_AGE:
+        sys.exit(f"last scan is {int(age / 86400)} days old")
+    if r["errors"]:
+        sys.exit("last scan incomplete: " + "; ".join(r["errors"])[:300])
+    print(f"ok: scanned {r['finished_at']}, {len(r['findings'])} findings open")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["run"]:
+        run()
+    elif a == ["check"]:
+        check()
+    elif a == ["mailtest"]:
+        send("Test: weekly security scan mail", "If you read this, scan mail works.")
+        print("sent")
+    else:
+        sys.exit(__doc__)

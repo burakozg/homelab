@@ -39,6 +39,7 @@ after starting them.
 |---|---|
 | `macvlan-shim.*` | The host and its bridge containers cannot reach containers that have their own LAN address. **Add new ones to `CHILD_IPS`.** |
 | `91-macvlan-shim-arp.conf` | Without it the shim answers for the host's own address and the host loses its DHCP lease. |
+| `device-vlan.*` | The server's interface on the device VLAN (Thread, Matter). Also sets `accept_ra_rt_info_max_plen` to 64 on it: the Thread border router announces the route to the Thread mesh in its router advertisements, the kernel ignores those by default, and without the route the Matter server cannot reach Thread devices. Set in the script, not `sysctl.d`, because the interface does not exist yet when `sysctl.d` is applied. |
 | `wait-for-lan.*` | Debian reports the network as up before DHCP answers, so containers started with no DNS. |
 | `90-panic-reboot.conf` | A headless machine should reboot itself after a kernel panic. |
 

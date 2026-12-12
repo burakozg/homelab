@@ -15,6 +15,13 @@ ip link show "$IF" >/dev/null 2>&1 || ip link add link "$PARENT" name "$IF" type
 ip link set "$IF" up
 ip -4 addr replace "$VLAN_ADDR" dev "$IF"
 
+# Thread border routers (the SLZB's OTBR) announce the route to the Thread mesh
+# as a Route Information Option in their router advertisements. The kernel
+# ignores those by default (max_plen 0), and without the route the Matter server
+# cannot reach Thread devices. Set here rather than in sysctl.d: this interface
+# does not exist yet when sysctl.d is applied at boot.
+echo 64 > "/proc/sys/net/ipv6/conf/$IF/accept_ra_rt_info_max_plen"
+
 for T in iptables ip6tables; do
   $T -N DEVICE-VLAN-IN 2>/dev/null || $T -F DEVICE-VLAN-IN
   $T -A DEVICE-VLAN-IN -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT

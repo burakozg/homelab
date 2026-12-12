@@ -21,5 +21,7 @@ frontend:
   port: 8080
 advanced:
   log_level: info
+  # Not the default 11: Thread (the SLZB's other radio) sits on 11, a few cm away.
+  channel: 20
   # CC2652P maximum output power, per the SLZB config generator.
   transmit_power: 20

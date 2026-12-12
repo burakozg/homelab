@@ -773,19 +773,71 @@ def run_tests(app: App) -> dict[str, Any]:
     return result
 
 
+#: Packaging tools that ship inside every Python image; their age says nothing
+#: about the app, so they are left out of the count.
+_TOOLING = {"pip", "setuptools", "wheel"}
+_LATEST: dict[str, str | None] = {}
+
+
+def _vkey(v: str) -> tuple:
+    """Order versions without `packaging` (not installed for the Mac's system
+    python): numeric parts first, a pre-release sorts before its release."""
+    nums = tuple(int(n) for n in re.findall(r"\d+", v.split("+")[0].split("rc")[0].split("a")[0].split("b")[0]))
+    pre = bool(re.search(r"(a|b|rc|dev)\d*$", v))
+    return nums + (0,) * (6 - len(nums)), 0 if pre else 1
+
+
+def _pypi_latest(name: str) -> str | None:
+    """Newest stable release on PyPI; None when the project is not there (the
+    app's own package) or PyPI did not answer."""
+    if name not in _LATEST:
+        try:
+            with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/json", timeout=15) as r:
+                _LATEST[name] = json.load(r)["info"]["version"]
+        except Exception:
+            _LATEST[name] = None
+    return _LATEST[name]
+
+
 def outdated(app: App) -> dict[str, Any]:
-    path = registry.repo_path(app)
-    uv = os.environ.get("UV_BIN", str(Path.home() / ".local" / "bin" / "uv"))
-    if not app.venv or not (path / app.venv).exists() or not Path(uv).exists():
-        return {"checked": False}
-    rc, out = _run([uv, "pip", "list", "--outdated"], cwd=path, timeout=180)
+    """Outdated Python packages in the image the app's container runs on the
+    server (prod), not in a venv on the Mac. A throwaway container started from
+    that exact image lists what is installed (importlib.metadata: the uv-built
+    images have no pip); PyPI says what is newest."""
+    target = ("local", "") if LOCAL else registry.ssh_target(app)
+    if not target:
+        return {"checked": False, "error": "no ssh target configured"}
+    host, port = target
+    docker = registry.docker_bin(app)
+    # No quote characters: this goes through ssh and `sh -c '...'`. chr(61) is "=".
+    py = ("import importlib.metadata as m;"
+          "print(*(d.name+chr(61)*2+d.version for d in m.distributions()),sep=chr(10))")
+    script = (
+        f"img=$({docker} inspect -f '{{{{.Image}}}}' {app.container}) || exit 3; "
+        f"{docker} run --rm --entrypoint sh \"$img\" -c "
+        f"'p=$(command -v python || command -v python3) || exit 4; $p -c \"{py}\"'"
+    )
+    rc, out = _run(_remote(host, port, script, "-o", f"ConnectTimeout={HTTP_TIMEOUT}"), timeout=300)
     if rc != 0:
-        return {"checked": False, "error": out.strip()[:120]}
-    lines = [ln for ln in out.splitlines()[2:] if ln.strip()]
+        why = {3: "container not found", 4: "no python in the image"}.get(rc)
+        return {"checked": False, "error": why or out.strip()[-120:] or f"exit {rc}"}
+    installed = {}
+    for line in out.splitlines():
+        name, _, version = line.strip().partition("==")
+        if name and version and name.lower() not in _TOOLING:
+            installed[name] = version
+    if not installed:
+        return {"checked": False, "error": "no packages listed"}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        latest = dict(zip(installed, pool.map(_pypi_latest, installed)))
+    if not any(latest.values()):
+        return {"checked": False, "error": "PyPI not reachable"}
+    names = sorted(n for n, v in installed.items() if latest[n] and _vkey(latest[n]) > _vkey(v))
     return {
         "checked": True,
-        "count": len(lines),
-        "sample": [ln.split()[0] for ln in lines[:5]],
+        "source": "deployed image",
+        "count": len(names),
+        "sample": names[:5],
         "collected_at": now(),
     }
 
