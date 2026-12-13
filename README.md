@@ -744,7 +744,7 @@ months ago. They are grouped into numbered folders (split out of `30 projects/` 
 2026-12-13): `30 projects/` is the platform (`homelab`, `homelab-auth`, and the
 hand-written IP index), `31 security/` the security-vault apps (daily digests,
 podcast and video digests, clippings, vault-ask), `32 hobbies/` the hobby-vault
-apps (taster, family calendar, shortlist) and `33 home automation/` Home
+apps (taster, family calendar, shortlist, storyteller) and `33 home automation/` Home
 Assistant, Zigbee2MQTT, Wyoming and the Pi satellite. The manifest in the script
 says which note goes where.
 

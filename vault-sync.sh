@@ -82,6 +82,10 @@ vault-ask/OLLAMA-SETUP.md|31 security/vault-ask/OLLAMA-SETUP.md
 vault-ask/deploy-out/docker-compose.nas.yml|31 security/vault-ask/docker-compose.yaml.md
 shortlist/README.md|32 hobbies/shortlist/README.md
 shortlist/deploy-out/docker-compose.nas.yml|32 hobbies/shortlist/docker-compose.yaml.md
+storyteller/README.md|32 hobbies/storyteller/README.md
+storyteller/docs/story-format.md|32 hobbies/storyteller/story-format.md
+storyteller/docs/designer-plan.md|32 hobbies/storyteller/designer-plan.md
+storyteller/deploy-out/docker-compose.nas.yml|32 hobbies/storyteller/docker-compose.yaml.md
 homelab-auth/README.md|30 projects/homelab-auth/README.md
 homelab-auth/deploy-out/docker-compose.nas.yml|30 projects/homelab-auth/docker-compose.yaml.md
 "
