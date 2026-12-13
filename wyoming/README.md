@@ -1,0 +1,36 @@
+# Wyoming voice services
+
+Three small containers that give Home Assistant ears and a voice. They live on
+the server at `/share/Container/wyoming/` (compose file plus a `.env` holding the
+`*_IP` and `*_MAC` values), each with its own address on the shared macvlan and a
+pinned MAC. Images are pinned by digest.
+
+| Service | Container | Port | Job | Settings |
+|---|---|---|---|---|
+| `faster-whisper` | `wyoming-faster-whisper-1` | 10300 | speech to text | model `small-int8`, language `en` |
+| `piper` | `wyoming-piper-1` | 10200 | text to speech | default voice in the compose file; HA's pipelines choose voices per assistant |
+| `openwakeword` | `wyoming-openwakeword-1` | 10400 | wake-word detection | the Pi uses `ok_nabu` |
+
+Home Assistant uses `faster-whisper` and `piper` as Wyoming integrations. The Pi
+satellite ([`pi-satellite/`](../pi-satellite/README.md)) talks to `openwakeword`
+directly and streams audio to HA only after the wake word.
+
+## Health and logs
+
+```bash
+ssh m920q 'docker ps --format "{{.Names}}\t{{.Status}}" | grep wyoming'
+ssh m920q 'docker logs --since 1h wyoming-faster-whisper-1 | tail'   # what it heard
+```
+
+Whisper logs each transcript. A single `AssertionError ... _transcriber_future`
+traceback now and then appears when a client sends audio at an odd moment; it
+has not been linked to a user-visible failure.
+
+## Notes
+
+- **Voices are files.** Downloaded Piper voices live under `./piper` and are
+  left out of the backup (they can be fetched again).
+- **Do not run a second copy** to test a theory while one is starting; these
+  containers load models on start.
+- Moving a container to a new address means a new MAC pin and, if it must be
+  reachable from the host, an entry in `CHILD_IPS` (see `server/README.md`).

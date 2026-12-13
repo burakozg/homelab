@@ -32,6 +32,16 @@ setup also keep their files here ([`traefik/`](traefik/), [`wyoming/`](wyoming/)
 (Links assume each repo is published under this name — update if you named
 any of them differently.)
 
+## Smart home and voice
+
+| Piece | What it is | Docs |
+|---|---|---|
+| Home Assistant | The hub: devices, automations, the Assist voice pipeline. | [`homeassistant/`](homeassistant/README.md) |
+| Zigbee2MQTT + Mosquitto | Zigbee devices over MQTT, through the SLZB network adapter; includes `z2m-watchdog`. | [`zigbee2mqtt/`](zigbee2mqtt/README.md), [runbook](zigbee2mqtt/RUNBOOK.md) |
+| Matter server | Matter and Thread devices. | [`matter/`](matter/docker-compose.yml) |
+| Wyoming services | Speech to text, text to speech and wake word. | [`wyoming/`](wyoming/README.md) |
+| Pi voice satellite | Microphone and speaker for Assist; also an AirPlay speaker. | [`pi-satellite/`](pi-satellite/README.md) |
+
 ## The platform
 
 Everything runs on one x86 mini PC with Debian and plain Docker, as
@@ -424,7 +434,7 @@ Owner tags in use in the security vault, so a new writer does not collide:
 | `security-digest` | `security_` | `99 topics/` and its own digests |
 | `clippings` | `clip_` | `99 topics/` only |
 | `video-digest` ¹ | `video_` | `13 video-summaries/`, `14 video-transcripts/` (whole-file), `99 topics/` |
-| *(vault-sync.sh)* | `source:` | `30 projects/`, whole-file |
+| *(vault-sync.sh)* | `source:` | `30 projects/`, `31 security/`, `32 hobbies/`, `33 home automation/`, whole-file |
 
 ¹ The owner tag names the *video writer*, not the service: `intake-digest` (renamed from `video-digest`) still writes `<!-- begin:video-digest -->` regions. It is
 the name of a region inside notes that already exist, so renaming it would orphan every one.
@@ -728,9 +738,19 @@ check` is the direct test.
 
 ## The Obsidian vault
 
-`vault-sync.sh` pushes these projects' main docs into the Obsidian vault's
-`30 projects/` folder, so the copy you read on your phone is the current one
-rather than whatever was pasted months ago.
+`vault-sync.sh` pushes these projects' main docs into the Obsidian vault, so the
+copy you read on your phone is the current one rather than whatever was pasted
+months ago. They are grouped into numbered folders (split out of `30 projects/` on
+2026-12-13): `30 projects/` is the platform (`homelab`, `homelab-auth`, and the
+hand-written IP index), `31 security/` the security-vault apps (daily digests,
+podcast and video digests, clippings, vault-ask), `32 hobbies/` the hobby-vault
+apps (taster, family calendar, shortlist) and `33 home automation/` Home
+Assistant, Zigbee2MQTT, Wyoming and the Pi satellite. The manifest in the script
+says which note goes where.
+
+**A new numbered folder must also be added to `personal_paths` in vault-ask's
+`config.yaml`.** Those notes hold real addresses, and that setting is what keeps
+them out of web-enabled answers.
 
 ```sh
 ./vault-sync.sh --check    # what would change

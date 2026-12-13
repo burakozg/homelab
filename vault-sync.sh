@@ -26,7 +26,7 @@ PROJECTS="$(cd .. && pwd)"
 # homelab/README.md) — it is now a plain local folder, not under Mobile
 # Documents. Override with OBSIDIAN_VAULT if it lives elsewhere on this Mac.
 VAULT="${OBSIDIAN_VAULT:-$HOME/Documents/obsidian/the_brain}"
-DEST="${VAULT}/30 projects"
+DEST="${VAULT}"   # destinations in the manifest start with their numbered folder
 
 CHECK=false
 ADOPT=false
@@ -42,42 +42,48 @@ BACKUP="${HOME}/obsidian-vault-presync-backup"
 [ -d "$VAULT" ] || { echo "✗ Vault not found: ${VAULT}" >&2
                      echo "  Set OBSIDIAN_VAULT if it lives elsewhere." >&2; exit 1; }
 
-# repo-relative source  →  vault-relative destination.
+# repo-relative source  →  vault-relative destination (30 projects = platform,
+# 31 security, 32 hobbies, 33 home automation; split out 2026-12-13).
 #
 # The compose files come from deploy-out/, not the tracked template: those are
 # rendered with the real addresses and MACs, which is what makes them useful as
 # an ops reference. They are produced by `./deploy render` (or any ship) and are
 # git-ignored, so a missing one is skipped with a note rather than an error.
 MANIFEST="
-family_calendar/README.md|family-calendar/README.md
-family_calendar/ARCHITECTURE.md|family-calendar/ARCHITECTURE.md
-family_calendar/DEPLOY.md|family-calendar/DEPLOY.md
-family_calendar/RUNBOOK.md|family-calendar/RUNBOOK.md
-family_calendar/deploy-out/docker-compose.nas.yml|family-calendar/docker-compose.yaml.md
-security-digest/README.md|daily-digests/README.md
-security-digest/deploy-out/docker-compose.nas.yml|daily-digests/docker-compose.yaml.md
-taster/README.md|taster/README.md
-taster/ARCHITECTURE.md|taster/ARCHITECTURE.md
-taster/INSTALL.md|taster/INSTALL.md
-taster/deploy-out/docker-compose.yml|taster/docker-compose.yaml.md
-podcast-digest/README.md|podcast-digest/README.md
-podcast-digest/architecture.md|podcast-digest/architecture.md
-podcast-digest/DEPLOY-NAS.md|podcast-digest/DEPLOY-NAS.md
-podcast-digest/deploy-out/docker-compose.nas.yml|podcast-digest/docker-compose.yaml.md
-homelab/README.md|homelab/README.md
-homelab/nas-jobs/README.md|homelab/nas-jobs.md
-homelab/governance/README.md|homelab/governance.md
-homelab/llm-manager/README.md|homelab/llm-manager.md
-clippings-topics/README.md|clippings-topics/README.md
-intake-digest/README.md|video-digest/README.md
-intake-digest/deploy-out/docker-compose.nas.yml|video-digest/docker-compose.yaml.md
-vault-ask/README.md|vault-ask/README.md
-vault-ask/OLLAMA-SETUP.md|vault-ask/OLLAMA-SETUP.md
-vault-ask/deploy-out/docker-compose.nas.yml|vault-ask/docker-compose.yaml.md
-shortlist/README.md|shortlist/README.md
-shortlist/deploy-out/docker-compose.nas.yml|shortlist/docker-compose.yaml.md
-homelab-auth/README.md|homelab-auth/README.md
-homelab-auth/deploy-out/docker-compose.nas.yml|homelab-auth/docker-compose.yaml.md
+family_calendar/README.md|32 hobbies/family-calendar/README.md
+family_calendar/ARCHITECTURE.md|32 hobbies/family-calendar/ARCHITECTURE.md
+family_calendar/DEPLOY.md|32 hobbies/family-calendar/DEPLOY.md
+family_calendar/RUNBOOK.md|32 hobbies/family-calendar/RUNBOOK.md
+family_calendar/deploy-out/docker-compose.nas.yml|32 hobbies/family-calendar/docker-compose.yaml.md
+security-digest/README.md|31 security/daily-digests/README.md
+security-digest/deploy-out/docker-compose.nas.yml|31 security/daily-digests/docker-compose.yaml.md
+taster/README.md|32 hobbies/taster/README.md
+taster/ARCHITECTURE.md|32 hobbies/taster/ARCHITECTURE.md
+taster/INSTALL.md|32 hobbies/taster/INSTALL.md
+taster/deploy-out/docker-compose.yml|32 hobbies/taster/docker-compose.yaml.md
+podcast-digest/README.md|31 security/podcast-digest/README.md
+podcast-digest/architecture.md|31 security/podcast-digest/architecture.md
+podcast-digest/DEPLOY-NAS.md|31 security/podcast-digest/DEPLOY-NAS.md
+podcast-digest/deploy-out/docker-compose.nas.yml|31 security/podcast-digest/docker-compose.yaml.md
+homelab/README.md|30 projects/homelab/README.md
+homelab/nas-jobs/README.md|30 projects/homelab/nas-jobs.md
+homelab/governance/README.md|30 projects/homelab/governance.md
+homelab/llm-manager/README.md|30 projects/homelab/llm-manager.md
+homelab/zigbee2mqtt/README.md|33 home automation/zigbee2mqtt/README.md
+homelab/zigbee2mqtt/RUNBOOK.md|33 home automation/zigbee2mqtt/RUNBOOK.md
+homelab/homeassistant/README.md|33 home automation/home-assistant/reference.md
+homelab/wyoming/README.md|33 home automation/wyoming/README.md
+homelab/pi-satellite/README.md|33 home automation/pi-satellite/README.md
+clippings-topics/README.md|31 security/clippings-topics/README.md
+intake-digest/README.md|31 security/video-digest/README.md
+intake-digest/deploy-out/docker-compose.nas.yml|31 security/video-digest/docker-compose.yaml.md
+vault-ask/README.md|31 security/vault-ask/README.md
+vault-ask/OLLAMA-SETUP.md|31 security/vault-ask/OLLAMA-SETUP.md
+vault-ask/deploy-out/docker-compose.nas.yml|31 security/vault-ask/docker-compose.yaml.md
+shortlist/README.md|32 hobbies/shortlist/README.md
+shortlist/deploy-out/docker-compose.nas.yml|32 hobbies/shortlist/docker-compose.yaml.md
+homelab-auth/README.md|30 projects/homelab-auth/README.md
+homelab-auth/deploy-out/docker-compose.nas.yml|30 projects/homelab-auth/docker-compose.yaml.md
 "
 
 # The real addresses for a project, from its git-ignored .deploy.env.

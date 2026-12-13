@@ -37,6 +37,21 @@ the two interfere. `configuration.yaml` here is a seed, so the value only applie
 a fresh install; on a running one, changing the channel in `data/configuration.yaml`
 makes every paired device rejoin or be re-paired, so do it on purpose.
 
+## The adapter (SLZB)
+
+The adapter is an SLZB-MR2U with two radios: radio 2 (CC2652P, `zstack`) is
+Zigbee, served on a TCP port to Z2M; radio 1 (EFR32MG21) is the Thread border
+router for Matter. It has a web UI behind a login, which holds the socket
+whitelist, firmware versions and its own log; read it first when Zigbee misbehaves.
+
+Home Assistant also manages the adapter through the **SMLIGHT integration**
+(its web API, not the radio socket). That integration offers firmware updates:
+**Core firmware** and one **Zigbee firmware** per radio. Installing one reboots
+a radio. Zigbee2MQTT then stays connected to a radio that came back
+uninitialised, and no device is heard until Z2M restarts. **Stop `zigbee2mqtt`
+before installing, start it afterwards.** The full story and the safety nets
+are in the [runbook](RUNBOOK.md).
+
 ## The adapter's socket whitelist
 
 The SLZB has an **IP whitelist for its sockets** (Security options, up to 3
@@ -83,3 +98,29 @@ ssh m920q "cd $D && docker compose up -d"
 Both images are pinned by digest. Add a login later with
 `docker exec mosquitto mosquitto_passwd -b /mosquitto/config/passwd <user> <pw>`
 then `docker kill -s HUP mosquitto`.
+
+## Watchdog: Zigbee going silent
+
+After the adapter's firmware updates, its radio comes back uninitialised
+("adapter not commissioned" in Z2M's log) while Z2M keeps its TCP socket. Z2M
+stays "up", logs nothing and hears no device until the container is restarted
+(seen 2026-12-12 and 2026-12-13; heaters and leak sensors were unreachable for
+23 hours the first time).
+
+`z2m-watchdog` (root, every 5 minutes, `z2m-watchdog.timer`) counts device
+messages in Z2M's log. None for 20 minutes restarts the container, waits two
+minutes, and mails the result using the backup-alert mail settings. It restarts at
+most once every 3 hours; a fault that a restart does not fix is mailed once, not
+looped on. `z2m-watchdog check` only reports.
+
+```bash
+for f in z2m-watchdog:/usr/local/sbin/z2m-watchdog:755 \
+         z2m-watchdog.service:/etc/systemd/system/z2m-watchdog.service:644 \
+         z2m-watchdog.timer:/etc/systemd/system/z2m-watchdog.timer:644; do
+  IFS=: read src dst mode <<<"$f"
+  ssh m920q "sudo -n tee $dst >/dev/null && sudo -n chmod $mode $dst" < "$src"
+done
+ssh m920q 'sudo -n install -d /var/lib/z2m-watchdog; sudo -n systemctl daemon-reload; sudo -n systemctl enable --now z2m-watchdog.timer'
+```
+
+Do not probe the adapter's port 7638 while Z2M runs: the socket takes one client.
