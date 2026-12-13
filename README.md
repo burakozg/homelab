@@ -748,9 +748,10 @@ apps (taster, family calendar, shortlist) and `33 home automation/` Home
 Assistant, Zigbee2MQTT, Wyoming and the Pi satellite. The manifest in the script
 says which note goes where.
 
-**A new numbered folder must also be added to `personal_paths` in vault-ask's
-`config.yaml`.** Those notes hold real addresses, and that setting is what keeps
-them out of web-enabled answers.
+**vault-ask does not index any of these folders.** Those notes hold real
+addresses, so its `corpus.exclude` (`3[0-9] */**`) drops every 30 to 39 folder,
+and `personal_paths` lists the four as a backstop. A later `34 ...` folder is
+excluded automatically.
 
 ```sh
 ./vault-sync.sh --check    # what would change
