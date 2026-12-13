@@ -509,6 +509,16 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
 </section>
 
 <section class="scroll">
+  <h2>AI credits <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
+  <table>
+    <thead><tr><th>service</th><th>balance</th><th>detail</th></tr></thead>
+    <tbody>
+{credit_rows}
+    </tbody>
+  </table>
+</section>
+
+<section class="scroll">
   <h2>Vault <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
   <table>
     <thead><tr><th>database</th><th>live notes</th><th>conflicts</th><th>duplicates</th><th>last backup</th><th>backup size</th></tr></thead>
@@ -524,16 +534,6 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
     <thead><tr><th>check</th><th>result</th><th>detail</th></tr></thead>
     <tbody>
 {offsite_rows}
-    </tbody>
-  </table>
-</section>
-
-<section class="scroll">
-  <h2>AI credits <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
-  <table>
-    <thead><tr><th>service</th><th>balance</th><th>detail</th></tr></thead>
-    <tbody>
-{credit_rows}
     </tbody>
   </table>
 </section>
