@@ -56,14 +56,14 @@ minute. taster's worker is deliberately isolated from the shared network, so
 | | |
 |---|---|
 | `manager.py` | the service and its API (stdlib only), documented in its docstring |
-| `admin.html` | the admin page, reached at the manager's hostname behind the shared login |
+| `admin.html` | the admin page, served at `/llm` on the Governance site, behind the shared login |
 | `seed.json` | initial profiles and task assignments |
 | `llm_client.py` | the client apps vendor |
-| `./deploy`, `traefik-routes.example.yml` | same contract as the other projects |
+| `./deploy` | same contract as the other projects |
 | `vendor-check.sh` | drift check for the copies of `llm_client.py` |
 
 Reads are open on `homelab-internal`; writes are refused unless the request came
-through Traefik (it sets `X-Forwarded-Host`, and the login sits in front).
+through Governance's nginx (it sets `X-Forwarded-Host`, and the login sits in front). There is no hostname of its own.
 
 `python3 tests.py` runs the tests.
 

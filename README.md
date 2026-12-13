@@ -193,7 +193,7 @@ used it. [`llm-manager/`](llm-manager/README.md) is the one place that maps
   it to a **profile**: a kind of work (`llm`, `vision`, `embedding`, `asr`, `tts`)
   at a complexity tier (`light`, `standard`, `heavy`) with an ordered model chain.
   11 profiles cover today's 19 tasks. The admin page is
-  `https://llm-manager.<domain>`, behind the central login.
+  `https://governance.<domain>/llm`, behind the central login.
 - It is a **registry, not a proxy**. It never sees a prompt; apps still call
   OpenRouter or Ollama themselves, so an outage stops nothing. Each app asks at
   start-up, caches the answer on disk, and falls back to the cache and then to

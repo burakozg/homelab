@@ -2,7 +2,7 @@
 # `docker compose up -d` over ssh (see ../README.md).
 #
 # homelab-internal only: no published port, no LAN address. Apps read it as
-# http://llm-manager:8080; the admin page is reached through Traefik, behind the
+# http://llm-manager:8080; the admin page is served by Governance (/llm), behind the
 # shared login. Nothing is written outside /data and /tmp.
 
 name: llm-manager
