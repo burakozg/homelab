@@ -16,7 +16,8 @@ itself only receives backups.
    the restored files are owned by those numbers. Add your key, give it
    passwordless sudo for the duration of the setup, and add it to `docker`.
 3. Install Docker Engine and the compose plugin from Docker's apt repository,
-   plus `python3 iputils-arping smartmontools unattended-upgrades`.
+   plus `python3 iputils-arping smartmontools unattended-upgrades samba`, then
+   `systemctl disable --now nmbd winbind` and `systemctl mask samba-ad-dc`.
 4. Reserve the server's address and `SHIM_IP` on the router.
 5. Here: `cp deploy.env.example .deploy.env`, fill it in, `./setup.sh`.
 6. `../m920q-backup/install.sh`, then on the server
@@ -30,6 +31,13 @@ itself only receives backups.
 (`homelab-status.timer`, code from `../status/`): run it again after changing
 those. Local AI services are in `../ai/`; run `ai/setup-models.sh` on the server
 after starting them.
+
+File share: `setup.sh` writes Samba's config (`files/smb.conf.in`): one share,
+`Container` (`/share/Container`), for the `deploy` user, on the LAN interface
+only and limited to `SMB_ALLOW`. Set its password once, on the server:
+`sudo smbpasswd -a deploy` (separate from the SSH key). From the Mac, Finder,
+Cmd-K, `smb://<server>/Container`. Mind live databases: don't copy a running
+SQLite file out of it.
 
 `./setup.sh check` shows whether the running server still matches this folder.
 

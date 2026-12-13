@@ -1,0 +1,29 @@
+# File share for browsing /share/Container from a Mac (Finder: Cmd-K, smb://<server>/Container).
+# Written by setup.sh: @IFACE@ and @ALLOW@ come from .deploy.env.
+[global]
+   workgroup = WORKGROUP
+   server min protocol = SMB2
+   server smb encrypt = desired
+   # LAN interface only: the device VLAN and Docker bridges must not see it.
+   interfaces = @IFACE@
+   bind interfaces only = yes
+   hosts allow = @ALLOW@
+   hosts deny = 0.0.0.0/0
+   map to guest = never
+   disable netbios = yes
+   smb ports = 445
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+
+[Container]
+   path = /share/Container
+   valid users = deploy
+   force user = deploy
+   force group = users
+   read only = no
+   create mask = 0644
+   directory mask = 0755

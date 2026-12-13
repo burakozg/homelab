@@ -16,13 +16,18 @@ SHIM_IP="${SHIM_IP:-192.0.2.9}"
 CHILD_IPS="${CHILD_IPS:-192.0.2.10 192.0.2.11}"
 DEVICE_VLAN_ID="${DEVICE_VLAN_ID:-}"       # optional: VLAN id of the Devices network (for Matter)
 DEVICE_VLAN_ADDR="${DEVICE_VLAN_ADDR:-}"   # the server's address there, with prefix, e.g. 192.0.2.126/25
+SMB_ALLOW="${SMB_ALLOW:-$LAN_SUBNET}"      # who may reach the file share (Samba); the LAN only
 case "$SERVER_SSH" in *@server.local) echo "set the values in .deploy.env first" >&2; exit 1 ;; esac
 srv() { ssh -o BatchMode=yes "$SERVER_SSH" "$@"; }
 
 CONF=$(mktemp); trap 'rm -f "$CONF"' EXIT
 printf 'PARENT=%s\nSHIM_IP=%s\nCHILD_IPS="%s"\n' "$LAN_PARENT" "$SHIM_IP" "$CHILD_IPS" > "$CONF"
 
+SMB=$(mktemp); trap 'rm -f "$CONF" "$SMB"' EXIT
+sed -e "s|@IFACE@|$LAN_PARENT|" -e "s|@ALLOW@|127.0.0.1 $SMB_ALLOW|" files/smb.conf.in > "$SMB"
+
 FILES="$CONF:/etc/macvlan-shim.conf:644
+$SMB:/etc/samba/smb.conf:644
 files/wait-for-lan.sh:/usr/local/sbin/wait-for-lan.sh:755
 files/macvlan-shim.sh:/usr/local/sbin/macvlan-shim.sh:755
 files/macvlan-shim.service:/etc/systemd/system/macvlan-shim.service:644
@@ -35,7 +40,7 @@ files/daemon.json:/etc/docker/daemon.json:644
 files/homelab-status.service:/etc/systemd/system/homelab-status.service:644
 files/homelab-status.timer:/etc/systemd/system/homelab-status.timer:644"
 if [ -n "$DEVICE_VLAN_ADDR" ]; then
-  VCONF=$(mktemp); trap 'rm -f "$CONF" "$VCONF"' EXIT
+  VCONF=$(mktemp); trap 'rm -f "$CONF" "$SMB" "$VCONF"' EXIT
   printf 'PARENT=%s\nVLAN_ID=%s\nVLAN_ADDR=%s\n' "$LAN_PARENT" "$DEVICE_VLAN_ID" "$DEVICE_VLAN_ADDR" > "$VCONF"
   FILES="$FILES
 $VCONF:/etc/device-vlan.conf:644
@@ -64,6 +69,6 @@ srv "docker network inspect homelab-internal >/dev/null 2>&1 || docker network c
 srv "docker network inspect '$LAN_NETWORK' >/dev/null 2>&1 || docker network create -d macvlan -o parent='$LAN_PARENT' --subnet '$LAN_SUBNET' --gateway '$LAN_GATEWAY' '$LAN_NETWORK'"
 srv "sudo -n systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1
      sudo -n systemctl daemon-reload && sudo -n sysctl -q --system >/dev/null &&
-     sudo -n systemctl enable macvlan-shim.service && sudo -n systemctl enable --now homelab-status.timer && sudo -n /usr/local/sbin/macvlan-shim.sh
+     sudo -n systemctl enable macvlan-shim.service && sudo -n systemctl enable --now homelab-status.timer && sudo -n systemctl enable smbd >/dev/null 2>&1 && sudo -n systemctl restart smbd && sudo -n /usr/local/sbin/macvlan-shim.sh
      if [ -n '$DEVICE_VLAN_ADDR' ]; then sudo -n systemctl enable device-vlan.service && sudo -n /usr/local/sbin/device-vlan.sh; fi"
 echo "done. Docker settings (daemon.json, boot drop-in) apply at the next Docker restart."
