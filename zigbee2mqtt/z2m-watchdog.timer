@@ -1,0 +1,9 @@
+[Unit]
+Description=Check every 5 minutes that Zigbee devices are being heard
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

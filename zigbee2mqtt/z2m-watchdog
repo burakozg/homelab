@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Restarts Zigbee2MQTT when the Zigbee network has gone silent. Runs as root.
+
+  z2m-watchdog          check; restart and mail if silent
+  z2m-watchdog check    check only, never restart (exit 1 when silent)
+
+Known failure: after the adapter's firmware updates, the radio comes back
+uninitialised ("adapter not commissioned") while Z2M keeps its TCP socket, so
+Z2M stays up and logs nothing while no device is heard. Only a restart of the
+container recovers it. The plugs report every few minutes, so "no device
+message for SILENT_MINUTES" is a reliable signal.
+
+At most one restart per MIN_HOURS_BETWEEN: a fault a restart does not fix is
+mailed, not looped on.
+"""
+import calendar, json, os, re, smtplib, subprocess, sys, time
+from email.message import EmailMessage
+
+CONTAINER = "zigbee2mqtt"
+SILENT_MINUTES = 20
+MIN_UPTIME_MINUTES = 10          # a fresh start is not "silent" yet
+MIN_HOURS_BETWEEN = 3
+STATE = "/var/lib/z2m-watchdog/state.json"
+CONF = "/etc/m920q-backup.conf"  # reuses the backup-alert mail settings
+DEVICE_TOPIC = re.compile(r"MQTT publish: topic 'zigbee2mqtt/([^/']+)'")
+
+
+def sh(cmd, timeout=120):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def device_messages(minutes):
+    p = sh(["docker", "logs", "--since", f"{minutes}m", CONTAINER])
+    return sum(1 for l in (p.stdout + p.stderr).splitlines()
+               if (m := DEVICE_TOPIC.search(l)) and m.group(1) != "bridge")
+
+
+def uptime_minutes():
+    p = sh(["docker", "inspect", "-f", "{{.State.Running}} {{.State.StartedAt}}", CONTAINER])
+    running, _, started = p.stdout.strip().partition(" ")
+    if p.returncode != 0 or running != "true":
+        return None
+    t = time.strptime(started[:19], "%Y-%m-%dT%H:%M:%S")
+    return (time.time() - calendar.timegm(t)) / 60
+
+
+def read_env(path):
+    out = {}
+    for line in open(path):
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip("\"'")
+    return out
+
+
+def mail(subject, body):
+    try:
+        conf = read_env(CONF)
+        sec = read_env(conf["ALERT_ENV"])
+        msg = EmailMessage()
+        msg["Subject"], msg["From"] = subject, sec["SMTP_USER"]
+        msg["To"] = conf.get("ALERT_TO") or sec.get("DIGEST_EMAIL_TO") or sec["SMTP_USER"]
+        msg.set_content(body)
+        with smtplib.SMTP(conf.get("SMTP_HOST", "smtp.gmail.com"),
+                          int(conf.get("SMTP_PORT", "587")), timeout=60) as s:
+            s.starttls(); s.login(sec["SMTP_USER"], sec["SMTP_PASSWORD"]); s.send_message(msg)
+    except Exception as e:  # a mail problem must not hide the restart
+        print(f"mail failed: {type(e).__name__}: {e}")
+
+
+def load():
+    try:
+        return json.load(open(STATE))
+    except (OSError, ValueError):
+        return {}
+
+
+def main():
+    check_only = "check" in sys.argv[1:]
+    up = uptime_minutes()
+    if up is None:
+        print(f"{CONTAINER} is not running; nothing to do"); return 0
+    if up < MIN_UPTIME_MINUTES:
+        print(f"started {up:.0f} min ago; too early to judge"); return 0
+    n = device_messages(SILENT_MINUTES)
+    if n > 0:
+        print(f"ok: {n} device messages in the last {SILENT_MINUTES} min"); return 0
+    print(f"SILENT: no device message for {SILENT_MINUTES} min")
+    if check_only:
+        return 1
+    state = load()
+    since = (time.time() - state.get("last_restart", 0)) / 3600
+    if since < MIN_HOURS_BETWEEN:
+        print(f"restarted {since:.1f} h ago; not restarting again")
+        if not state.get("mailed_giving_up"):
+            mail("Zigbee still silent after a restart",
+                 f"No Zigbee device has reported for {SILENT_MINUTES} min, and {CONTAINER} was "
+                 f"already restarted {since:.1f} h ago. Not restarting again; look at the adapter.")
+            state["mailed_giving_up"] = True
+            json.dump(state, open(STATE, "w"))
+        return 1
+    sh(["docker", "restart", CONTAINER], timeout=120)
+    time.sleep(120)
+    after = device_messages(2)
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    json.dump({"last_restart": time.time(), "mailed_giving_up": False}, open(STATE, "w"))
+    ok = after > 0
+    print(f"restarted {CONTAINER}; {after} device messages afterwards")
+    mail("Zigbee was silent: " + ("restarted, recovered" if ok else "restarted, still silent"),
+         f"No Zigbee device reported for {SILENT_MINUTES} min, so {CONTAINER} was restarted. "
+         f"{after} device messages in the 2 minutes after. "
+         + ("Zigbee is working again." if ok else "It is still silent; check the adapter."))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

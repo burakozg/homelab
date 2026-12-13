@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart Zigbee2MQTT when the Zigbee network has gone silent
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/z2m-watchdog
