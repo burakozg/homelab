@@ -1036,7 +1036,7 @@ def _write(path: Path, payload: dict[str, Any]) -> None:
 
 
 #: Keys that only the NAS-side live tier writes at the top level.
-_LIVE_TOP = ("backups", "vault", "vault_health")
+_LIVE_TOP = ("backups", "credits", "vault", "vault_health")
 
 
 def load() -> dict[str, Any]:
