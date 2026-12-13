@@ -162,6 +162,41 @@ def _offsite_alerts(offsite: dict[str, Any] | None) -> list[tuple[str, str]]:
     return out
 
 
+#: credits-check runs twice an hour; older than this means it stopped.
+CREDITS_CHECK_STALE_HOURS = 3
+
+
+def _credit_alerts(credits: dict[str, Any] | None) -> list[tuple[str, str]]:
+    if credits is None:
+        return []
+    if credits.get("error"):
+        return [("warn", f"credit check result {credits['error']}")]
+    out: list[tuple[str, str]] = []
+    age = credits.get("age_hours")
+    if age is None or age > CREDITS_CHECK_STALE_HOURS:
+        when = "an unknown time" if age is None else f"{age:.0f} h"
+        out.append(("warn", f"credit balances have not been read for {when}"))
+    for p in credits.get("providers") or []:
+        if p.get("state") == "low":
+            out.append(("bad", f"{p.get('name')} credits running low: {p.get('detail')}"))
+        elif p.get("state") == "unknown":
+            out.append(("warn", f"{p.get('name')} balance unreadable: {p.get('detail')}"))
+    if credits.get("mail_error"):
+        out.append(("warn", f"credit alert mail could not be sent: {credits['mail_error']}"))
+    return out
+
+
+def _credit_rows(fast: dict[str, Any]) -> str:
+    tone = {"good": "good", "low": "bad", "unknown": "muted"}
+    label = {"good": "ok", "low": "low", "unknown": "unknown"}
+    return "\n".join(
+        f'<tr><th scope="row">{e(p.get("name"))}</th>'
+        f"<td>{_chip(label.get(p.get('state'), '?'), tone.get(p.get('state'), 'muted'))}</td>"
+        f"<td><small>{e(p.get('detail'))}</small></td></tr>"
+        for p in (fast.get("credits") or {}).get("providers") or []
+    )
+
+
 def _offsite_rows(fast: dict[str, Any]) -> str:
     offsite = fast.get("backups", {}).get("offsite") or {}
     return "\n".join(
@@ -325,6 +360,7 @@ def _attention(fast: dict[str, Any], slow: dict[str, Any]) -> list[tuple[str, st
         if row.get("stale"):
             out.append(("bad", f"backup of {db} is {row['age_hours']:.0f} h old"))
     out += _offsite_alerts(fast.get("backups", {}).get("offsite"))
+    out += _credit_alerts(fast.get("credits"))
     orphans = fast.get("backups", {}).get("orphaned") or []
     if orphans:
         names = ", ".join(o["database"] for o in orphans)
@@ -415,6 +451,8 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
 
     offsite_rows = _offsite_rows(fast) or '<tr><td colspan="3" class="none">no check results</td></tr>'
 
+    credit_rows = _credit_rows(fast) or '<tr><td colspan="3" class="none">no balances read yet</td></tr>'
+
     vault_rows = _vault_rows(fast) or '<tr><td colspan="6" class="none">vault not reachable</td></tr>'
 
     test_rows = []
@@ -481,21 +519,31 @@ def render_body(snapshot: dict[str, Any]) -> tuple[str, str]:
 </section>
 
 <section class="scroll">
-  <h2>Applications <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
-  <table>
-    <thead><tr><th>app</th><th>health</th><th>container</th><th>deployed code</th><th>repo</th></tr></thead>
-    <tbody>
-{_app_rows(fast)}
-    </tbody>
-  </table>
-</section>
-
-<section class="scroll">
   <h2>Backup health <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
   <table>
     <thead><tr><th>check</th><th>result</th><th>detail</th></tr></thead>
     <tbody>
 {offsite_rows}
+    </tbody>
+  </table>
+</section>
+
+<section class="scroll">
+  <h2>AI credits <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
+  <table>
+    <thead><tr><th>service</th><th>balance</th><th>detail</th></tr></thead>
+    <tbody>
+{credit_rows}
+    </tbody>
+  </table>
+</section>
+
+<section class="scroll">
+  <h2>Applications <em{_ts(fast, 'fast')}>{e(fast_age)}</em></h2>
+  <table>
+    <thead><tr><th>app</th><th>health</th><th>container</th><th>deployed code</th><th>repo</th></tr></thead>
+    <tbody>
+{_app_rows(fast)}
     </tbody>
   </table>
 </section>

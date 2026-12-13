@@ -383,6 +383,27 @@ class TestServerSideChecks(unittest.TestCase):
         with mock.patch.object(collect, "LOCAL", False):
             self.assertEqual(collect._remote("h", "22", "docker ps")[0], "ssh")
 
+class TestCreditAlerts(unittest.TestCase):
+    def _credits(self, state="good", age=0.2, **extra) -> dict:
+        return {"age_hours": age, "providers": [{"name": "OpenRouter", "state": state, "detail": "d"}], **extra}
+
+    def test_good_and_never_written_are_quiet(self):
+        self.assertEqual(render._credit_alerts(self._credits()), [])
+        self.assertEqual(render._credit_alerts(None), [])
+
+    def test_low_is_bad_and_unreadable_is_a_warning(self):
+        self.assertEqual([t for t, _ in render._credit_alerts(self._credits("low"))], ["bad"])
+        self.assertEqual([t for t, _ in render._credit_alerts(self._credits("unknown"))], ["warn"])
+
+    def test_a_check_that_stopped_running_is_a_warning(self):
+        self.assertEqual([t for t, _ in render._credit_alerts(self._credits(age=9))], ["warn"])
+
+    def test_rows_show_each_service(self):
+        rows = render._credit_rows({"credits": self._credits("low")})
+        self.assertIn("OpenRouter", rows)
+        self.assertIn("low", rows)
+
+
 class TestOffsiteBackupAlerts(unittest.TestCase):
     """Fresh local dumps say nothing about the copy on the NAS."""
 

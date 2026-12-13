@@ -38,7 +38,10 @@ files/daemon.json:/etc/docker/daemon.json:644
 ../status/collect.py:/usr/local/lib/homelab-status/collect.py:644
 ../status/registry.py:/usr/local/lib/homelab-status/registry.py:644
 files/homelab-status.service:/etc/systemd/system/homelab-status.service:644
-files/homelab-status.timer:/etc/systemd/system/homelab-status.timer:644"
+files/homelab-status.timer:/etc/systemd/system/homelab-status.timer:644
+files/credits-check:/usr/local/sbin/credits-check:755
+files/credits-check.service:/etc/systemd/system/credits-check.service:644
+files/credits-check.timer:/etc/systemd/system/credits-check.timer:644"
 if [ -n "$DEVICE_VLAN_ADDR" ]; then
   VCONF=$(mktemp); trap 'rm -f "$CONF" "$SMB" "$VCONF"' EXIT
   printf 'PARENT=%s\nVLAN_ID=%s\nVLAN_ADDR=%s\n' "$LAN_PARENT" "$DEVICE_VLAN_ID" "$DEVICE_VLAN_ADDR" > "$VCONF"
@@ -69,6 +72,6 @@ srv "docker network inspect homelab-internal >/dev/null 2>&1 || docker network c
 srv "docker network inspect '$LAN_NETWORK' >/dev/null 2>&1 || docker network create -d macvlan -o parent='$LAN_PARENT' --subnet '$LAN_SUBNET' --gateway '$LAN_GATEWAY' '$LAN_NETWORK'"
 srv "sudo -n systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1
      sudo -n systemctl daemon-reload && sudo -n sysctl -q --system >/dev/null &&
-     sudo -n systemctl enable macvlan-shim.service && sudo -n systemctl enable --now homelab-status.timer && sudo -n systemctl enable smbd >/dev/null 2>&1 && sudo -n systemctl restart smbd && sudo -n /usr/local/sbin/macvlan-shim.sh
+     sudo -n systemctl enable macvlan-shim.service && sudo -n systemctl enable --now homelab-status.timer credits-check.timer && sudo -n systemctl enable smbd >/dev/null 2>&1 && sudo -n systemctl restart smbd && sudo -n /usr/local/sbin/macvlan-shim.sh
      if [ -n '$DEVICE_VLAN_ADDR' ]; then sudo -n systemctl enable device-vlan.service && sudo -n /usr/local/sbin/device-vlan.sh; fi"
 echo "done. Docker settings (daemon.json, boot drop-in) apply at the next Docker restart."

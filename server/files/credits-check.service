@@ -1,0 +1,8 @@
+[Unit]
+Description=Read the AI services' credit balances; mail when one runs low
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/credits-check

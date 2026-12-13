@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the AI credit balances twice an hour
+
+[Timer]
+OnCalendar=*-*-* *:10,40:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

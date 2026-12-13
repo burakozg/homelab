@@ -216,6 +216,17 @@ The Models page on the governance site shows the live mapping and which tasks ar
 actually asking for it ("own config" = the app is not wired up or not deployed
 yet).
 
+## AI credits
+
+`server/files/credits-check` (a systemd timer, installed by `server/setup.sh`)
+reads the prepaid balances every 30 minutes: OpenRouter's account balance, which
+any app's key can read, and ElevenLabs' characters left in the period, which
+needs a key with the "User: Read" permission. The result is the status page's
+"AI credits" table. It mails when OpenRouter is under $5 or ElevenLabs under 20%
+(at once, daily while low, once when topped up), through the backup alert's mail
+settings. A balance it cannot read shows as a warning on the page and is never
+mailed. `sudo credits-check test` prints the balances and sends a test mail.
+
 ## Weekly security scan
 
 [`security-scan/`](security-scan/) runs on the server as a systemd timer (Sunday

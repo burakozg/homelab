@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Reads the prepaid balances of the AI services and mails when one runs low.
+Runs as root on the server, every half hour.
+
+  credits-check         check, record the result, mail if needed
+  credits-check test    print the balances and send a test mail
+
+OpenRouter: the balance is per account, so any one of the apps' keys reads it.
+ElevenLabs: characters left in the current period. Its key needs the
+"User: Read" permission; without it the page says so and nothing is mailed.
+
+A low balance is mailed at once, repeated daily while it lasts, and followed by
+one mail when it is topped up. A balance that cannot be read is shown on the
+status page but never mailed (a network blip is not a low balance). The result
+is also written to HEALTH_FILE, which the status page reads. Mail settings come
+from the backup alert's /etc/m920q-backup.conf.
+"""
+import json, os, smtplib, socket, ssl, sys, time, urllib.request
+from datetime import datetime, timezone
+from email.message import EmailMessage
+
+CONF = "/etc/m920q-backup.conf"
+STATE = "/var/lib/credits-check/state.json"
+HEALTH_FILE = "/share/Container/homelab-jobs/data/credits-health.json"
+REPEAT_SECONDS = 23 * 3600 + 1800
+
+OPENROUTER_KEY = ("/share/Container/security-digest/.env", "OPENROUTER_API_KEY")
+ELEVENLABS_KEY = ("/share/Container/storyteller/.env", "STORYTELLER_ELEVENLABS_API_KEY")
+OPENROUTER_MIN_USD = 5.0         # mail below this many dollars left
+ELEVENLABS_MIN_FRACTION = 0.20   # mail below this share of the period's characters
+
+
+def read_env(path):
+    values = {}
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                values[k.strip()] = v.strip().strip("\"'")
+    return values
+
+
+def get_json(url, headers):
+    req = urllib.request.Request(url, headers={"User-Agent": "credits-check", **headers})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def openrouter(key):
+    d = get_json("https://openrouter.ai/api/v1/credits", {"Authorization": f"Bearer {key}"})["data"]
+    left = round(d["total_credits"] - d["total_usage"], 2)
+    low = left < OPENROUTER_MIN_USD
+    return {"state": "low" if low else "good", "remaining": left, "total": d["total_credits"],
+            "unit": "USD",
+            "detail": f"${left:.2f} left of ${d['total_credits']:.0f} bought"
+                      + (f" (alert below ${OPENROUTER_MIN_USD:.0f})" if low else "")}
+
+
+def elevenlabs(key):
+    d = get_json("https://api.elevenlabs.io/v1/user/subscription", {"xi-api-key": key})
+    limit, used = d["character_limit"], d["character_count"]
+    left = limit - used
+    low = limit > 0 and left / limit < ELEVENLABS_MIN_FRACTION
+    reset = d.get("next_character_count_reset_unix")
+    when = f", resets {datetime.fromtimestamp(reset, timezone.utc):%d %b}" if reset else ""
+    return {"state": "low" if low else "good", "remaining": left, "total": limit, "unit": "characters",
+            "detail": f"{left:,} of {limit:,} characters left{when}"}
+
+
+def check(name, source, fetch):
+    path, var = source
+    try:
+        key = read_env(path)[var]
+    except (OSError, KeyError):
+        return {"name": name, "state": "unknown", "detail": f"no key found ({var})"}
+    try:
+        return {"name": name, **fetch(key)}
+    except urllib.error.HTTPError as e:
+        why = "key lacks the permission to read the balance (ElevenLabs: User, Read)" if e.code == 401 else f"HTTP {e.code}"
+        return {"name": name, "state": "unknown", "detail": why}
+    except Exception as e:  # unreadable is shown, never mailed
+        return {"name": name, "state": "unknown", "detail": f"could not read: {type(e).__name__}"}
+
+
+def checks():
+    return [check("OpenRouter", OPENROUTER_KEY, openrouter),
+            check("ElevenLabs", ELEVENLABS_KEY, elevenlabs)]
+
+
+def decide(state, low, now):
+    """Returns (mail: None, "low" or "recovered", new state). The new state
+    assumes the mail goes out; the caller keeps the old one if it does not."""
+    if not low:
+        return ("recovered" if state.get("last_mail") else None), {}
+    due = not state.get("last_mail") or now - state["last_mail"] >= REPEAT_SECONDS
+    return ("low", {"last_mail": now}) if due else (None, state)
+
+
+def compose(kind, results):
+    host = socket.gethostname()
+    low = [r["name"] for r in results if r["state"] == "low"]
+    subject = {"low": f"Credits running low: {', '.join(low)}",
+               "recovered": "Credits topped up again",
+               "test": f"Test: credit alerting on {host}"}[kind]
+    body = "\n".join(f"{r['state'].upper():8} {r['name']}: {r['detail']}" for r in results)
+    body += "\n\nTop up: https://openrouter.ai/settings/credits  /  https://elevenlabs.io/app/subscription\n"
+    return subject, body
+
+
+def send(subject, body):
+    conf = read_env(CONF)
+    secrets = read_env(conf["ALERT_ENV"])
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = secrets["SMTP_USER"]
+    msg["To"] = conf.get("ALERT_TO") or secrets.get("DIGEST_EMAIL_TO") or secrets["SMTP_USER"]
+    msg.set_content(body)
+    with smtplib.SMTP(conf.get("SMTP_HOST", "smtp.gmail.com"),
+                      int(conf.get("SMTP_PORT", "587")), timeout=60) as smtp:
+        smtp.starttls(context=ssl.create_default_context())
+        smtp.login(secrets["SMTP_USER"], secrets["SMTP_PASSWORD"])
+        smtp.send_message(msg)
+
+
+def write_json(path, payload, mode):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(payload, f, indent=2)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def main():
+    results = checks()
+    try:
+        with open(STATE) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    mail, new = decide(state, any(r["state"] == "low" for r in results), time.time())
+    error = None
+    if mail:
+        try:
+            send(*compose(mail, results))
+            print(f"mailed: {mail}")
+        except Exception as e:  # must reach the status page
+            error = f"{type(e).__name__}: {e}"[:200]
+            new = state
+    for r in results:
+        print(f"{r['state']:8} {r['name']}: {r['detail']}")
+    os.makedirs(os.path.dirname(STATE), mode=0o700, exist_ok=True)
+    write_json(STATE, new, 0o600)
+    if os.path.isdir(os.path.dirname(HEALTH_FILE)):
+        write_json(HEALTH_FILE, {"checked_at": datetime.now(timezone.utc).isoformat(),
+                                 "providers": results, "mail_error": error}, 0o644)
+    if error:
+        sys.exit(f"could not send the alert mail: {error}")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if not args:
+        main()
+    elif args == ["test"]:
+        res = checks()
+        for r in res:
+            print(f"{r['state']:8} {r['name']}: {r['detail']}")
+        send(*compose("test", res))
+        print("test mail sent")
+    else:
+        sys.exit(__doc__)

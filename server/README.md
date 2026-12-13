@@ -49,6 +49,7 @@ SQLite file out of it.
 | `91-macvlan-shim-arp.conf` | Without it the shim answers for the host's own address and the host loses its DHCP lease. |
 | `device-vlan.*` | The server's interface on the device VLAN (Thread, Matter). Also sets `accept_ra_rt_info_max_plen` to 64 on it: the Thread border router announces the route to the Thread mesh in its router advertisements, the kernel ignores those by default, and without the route the Matter server cannot reach Thread devices. Set in the script, not `sysctl.d`, because the interface does not exist yet when `sysctl.d` is applied. |
 | `wait-for-lan.*` | Debian reports the network as up before DHCP answers, so containers started with no DNS. |
+| `credits-check` + `.service`/`.timer` | Prepaid AI balances run out silently and the apps then fail. Every 30 minutes it reads OpenRouter's account balance and ElevenLabs' characters left, writes `credits-health.json` for the status page's "AI credits" table, and mails (through the backup alert's mail settings) when OpenRouter is under $5 or ElevenLabs under 20%. Thresholds are constants at the top of the script. ElevenLabs' key needs the "User: Read" permission or the page shows the balance as unreadable. |
 | `90-panic-reboot.conf` | A headless machine should reboot itself after a kernel panic. |
 
 ## Names and certificates
