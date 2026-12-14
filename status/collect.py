@@ -91,6 +91,18 @@ def now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+#: launchd starts jobs with a bare PATH (/usr/bin:/bin:...), so tools installed by
+#: Homebrew (ffmpeg, node) are missing and a suite that passes in a shell fails
+#: here. Storyteller's voice tests showed it as "14 tests failing" every night.
+_TOOL_PATH = "/opt/homebrew/bin:/usr/local/bin"
+
+
+def _env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join([env.get("PATH", ""), _TOOL_PATH]).strip(os.pathsep)
+    return env
+
+
 def _run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 30) -> tuple[int, str]:
     """Run a command, never raise. Returns (returncode, combined output).
 
@@ -116,6 +128,7 @@ def _run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 30) -> tuple
                 stdout=sink,
                 stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL,
+                env=_env(),
                 start_new_session=True,
             )
             try:

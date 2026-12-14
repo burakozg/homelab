@@ -421,5 +421,16 @@ class TestOffsiteBackupAlerts(unittest.TestCase):
         self.assertEqual([t for t, _ in render._offsite_alerts(self._offsite(age=5))], ["bad"])
 
 
+class TestSuitesSeeHomebrewTools(unittest.TestCase):
+    def test_a_bare_launchd_path_still_finds_homebrew(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            path = collect._env()["PATH"].split(os.pathsep)
+        self.assertIn("/opt/homebrew/bin", path)
+        self.assertEqual(path[:2], ["/usr/bin", "/bin"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
