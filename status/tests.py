@@ -42,6 +42,11 @@ class TestTombstonesAreNotNotes(unittest.TestCase):
     tombstones the reaper had already cleaned.
     """
 
+    def test_only_notes_are_counted(self) -> None:
+        # Attachments, LiveSync settings and h: chunk documents are not notes.
+        rows = [row("a.md"), row("pic.png"), row("h:abc"), row("obsidian_livesync_version")]
+        self.assertEqual(collect.vault_stats(rows)["live"], 1)
+
     def test_a_deleted_note_is_not_live(self) -> None:
         stats = collect.vault_stats([row("a.md"), row("b.md", deleted=True)])
         self.assertEqual(stats["live"], 1)

@@ -637,6 +637,10 @@ def vault_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
     Tombstones are reported separately rather than hidden: a third of this vault
     is deleted documents, which is worth seeing once, just not as live notes.
     """
+    # Notes only: the database also holds attachments, LiveSync's own settings
+    # documents and (hobby: most of it) chunk documents, none of which Obsidian
+    # counts as a file in its "N files" line.
+    rows = [r for r in rows if r.get("id", "").endswith(".md")]
     live = [r for r in rows if not (r.get("doc") or {}).get("deleted")]
     live_ids = {r.get("id", "") for r in live}
     duplicates = [
@@ -654,6 +658,45 @@ def vault_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "duplicate_suffixed": len(duplicates),
         "duplicates": sorted(duplicates)[:10],
     }
+
+
+def _note_rows(api: Any, db: str, page: int = 1000) -> list[dict[str, Any]]:
+    """Every document row except LiveSync's `h:` chunk documents, paged.
+
+    This used to be one `limit=4000` request, which silently cut the_brain off
+    at 4,000 of its 8,041 note documents (3,830 live + 170 deleted shown; the
+    truth was 6,506 live + 1,535 deleted, Obsidian's own file count) — and
+    conflicts and duplicates were only ever counted over that sample.
+
+    The `h:` chunks are ~51k of the 59k documents and carry the note bodies, so
+    they are skipped by key range rather than fetched and discarded: ids sort
+    as `…` < `h:` < `h;…`, so two ranges cover everything else.
+    """
+    import urllib.parse
+
+    ranges = [
+        ('', '"h:"', False),  # everything below the chunk range
+        ('"h;"', None, True),  # everything above it
+    ]
+    out: list[dict[str, Any]] = []
+    for start, end, inclusive in ranges:
+        last: str | None = None
+        while True:
+            q = f"/{db}/_all_docs?conflicts=true&include_docs=true&limit={page}"
+            if last is not None:
+                q += f"&startkey={urllib.parse.quote(json.dumps(last))}&skip=1"
+            elif start:
+                q += f"&startkey={urllib.parse.quote(start)}"
+            if end:
+                q += f"&endkey={urllib.parse.quote(end)}"
+                if not inclusive:
+                    q += "&inclusive_end=false"
+            rows = (api(q) or {}).get("rows", [])
+            out.extend(rows)
+            if len(rows) < page:
+                break
+            last = rows[-1]["id"]
+    return out
 
 
 def vault() -> dict[str, Any]:
@@ -688,9 +731,7 @@ def vault() -> dict[str, Any]:
         info = api(f"/{db}")
         if not info:
             continue
-        rows = (api(f"/{db}/_all_docs?conflicts=true&include_docs=true&limit=4000") or {}).get(
-            "rows", []
-        )
+        rows = _note_rows(api, db)
         out["databases"][db] = {
             # `doc_count` is CouchDB's own and counts tombstones as documents,
             # so it is kept as `stored` and never presented as a note count.
