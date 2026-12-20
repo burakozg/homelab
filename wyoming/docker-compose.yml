@@ -37,9 +37,12 @@ services:
       PGID: "1000"
       TZ: Europe/Stockholm
       WHISPER_MODEL: small-int8
-      WHISPER_LANG: en
+      # auto: detected per request (needs the init script below, or Home Assistant's
+      # pipeline language overrides it). English and Swedish both work.
+      WHISPER_LANG: auto
     volumes:
       - ./faster-whisper:/config
+      - ./custom-cont-init.d:/custom-cont-init.d:ro
     networks:
       lan:
         ipv4_address: ${WHISPER_IP:-10.0.0.3}

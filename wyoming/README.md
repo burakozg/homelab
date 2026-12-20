@@ -7,13 +7,24 @@ pinned MAC. Images are pinned by digest.
 
 | Service | Container | Port | Job | Settings |
 |---|---|---|---|---|
-| `faster-whisper` | `wyoming-faster-whisper-1` | 10300 | speech to text | model `small-int8`, language `en` |
+| `faster-whisper` | `wyoming-faster-whisper-1` | 10300 | speech to text | model `small-int8`, language auto-detected (English and Swedish) |
 | `piper` | `wyoming-piper-1` | 10200 | text to speech | default voice in the compose file; HA's pipelines choose voices per assistant |
 | `openwakeword` | `wyoming-openwakeword-1` | 10400 | wake-word detection | the Pi uses `ok_nabu` |
 
 Home Assistant uses `faster-whisper` and `piper` as Wyoming integrations. The Pi
 satellite ([`pi-satellite/`](../pi-satellite/README.md)) talks to `openwakeword`
 directly and streams audio to HA only after the wake word.
+
+## English and Swedish
+
+`small-int8` is multilingual and `WHISPER_LANG` is `auto`. wyoming-faster-whisper
+normally lets the language Home Assistant sends with each request (the pipeline's,
+`en`) override that, so auto-detect never ran. `custom-cont-init.d/10-language-follows-setting.sh`
+removes that override on every start; its log line says `patched` (or warns if an
+image update moved the line). Trade-offs: every pipeline now auto-detects, a very
+short phrase can be misjudged as another language, and replies are still spoken
+in the pipeline's own voice. To go back, set `WHISPER_LANG: en`, drop the mount
+and recreate the container.
 
 ## Health and logs
 
