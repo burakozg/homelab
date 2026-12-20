@@ -65,6 +65,13 @@ conversation triggers, so one pipeline understands both):
   fortsätt, höj/sänk volymen). The speaker is matched loosely, because speech
   recognition spells "Rhasspy" many ways.
 
+- Heating by voice (English only): **Voice - set thermostat** ("set living room left
+  thermostat to 21", "set dining room temperature to 20.5"; living room right and
+  dining room likewise). A bare "living room" asks which side. Range 5 to 30. Living
+  Room Left, Right and Dining Room are `netatmo_valve_2`, `_1` and `_3`; the
+  `climate.living_room` and `climate.dining_room` entities are disabled, which is why
+  Assist's built-in "set temperature" did nothing for those rooms.
+
 Whisper auto-detects the language per sentence, which only works when a sentence is
 one language: keep the speaker names short ("Marshall", "Rhasspy") so a Swedish
 sentence has no English words in it. In December 2026 `small-int8` took about
