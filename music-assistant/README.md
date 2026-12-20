@@ -33,6 +33,23 @@ address). Both route entries are hand-added in the server's Traefik
 5. Voice: expose the Music Assistant players to Assist, then try "play <artist> on
    Rhasspy" or use the Music Assistant voice blueprint for free-form requests.
 
+## Gotchas found on first setup
+
+- **Cast speakers fetch their audio**, so Music Assistant must publish a stream
+  address they can reach. They sit on the devices VLAN and could not use the
+  server's main address: Settings → Core → Stream server → published IP, set to
+  the server's devices-VLAN address (`eno1.4`). AirPlay targets are fed instead
+  and did not need it.
+- **Two different URLs.** Home Assistant's integration wants the full
+  `http://<SHIM_IP>:8095`; a bare address there fails with "not a valid url" and
+  takes every player entity offline until it is reconfigured. The stream address
+  above is a bare IP in Music Assistant's own settings.
+- **Voice needs a device and a name to play.** "Play Metallica on <speaker>" works
+  (a misspelling still resolves); "play Spotify" or a request with no speaker does
+  not, and the language-model fallback then replies that it cannot control music.
+- Assist answers "Playing media" when Music Assistant accepts the request, even if
+  the speaker then fails; the Music Assistant log is the truth.
+
 ## Upgrading
 
 The image is pinned by digest. Pull the new tag, check its digest, change the
