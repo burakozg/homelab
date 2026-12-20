@@ -44,6 +44,16 @@ address). Both route entries are hand-added in the server's Traefik
   `http://<SHIM_IP>:8095`; a bare address there fails with "not a valid url" and
   takes every player entity offline until it is reconfigured. The stream address
   above is a bare IP in Music Assistant's own settings.
+- **Restarting Music Assistant used to break Home Assistant.** Music Assistant announces
+  itself on the network, and Home Assistant's integration overwrites its saved URL
+  from that announcement. The announced address is Music Assistant's `base_url`
+  (Settings → Core → Webserver), which defaults to `auto` = the server's main
+  address, one Home Assistant cannot reach (it sits on the macvlan). After a restart
+  (2026-12-20) the URL became the main address, `media_player.living_room_marshall`
+  went unavailable and the assistant's replies had nowhere to play. `base_url` is now
+  set to the lanshim address (`http://<SHIM_IP>:8095`), so the announcement carries
+  the reachable one and Home Assistant repairs itself. If the players go unavailable
+  after a restart, check the integration's URL in Home Assistant first.
 - **Voice needs a device and a name to play.** "Play Metallica on <speaker>" works
   (a misspelling still resolves); "play Spotify" or a request with no speaker does
   not, and the language-model fallback then replies that it cannot control music.
