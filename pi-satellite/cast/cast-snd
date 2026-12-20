@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Playback command for wyoming-satellite: send what it would play to the Marshall.
+
+The satellite pipes raw audio (16-bit, 22050 Hz, mono) to this program for every
+sound: reply, wake beep, timer. We (1) optionally still play it on the Pi
+(LOCAL=1, default while testing), (2) keep a WAV copy where cast-files.service
+serves it, and (3) tell Home Assistant over a webhook, which has Music Assistant play
+it as an announcement on the Marshall (music pauses or ducks, then resumes).
+Never fails: a broken cast must not stop the assistant.
+Config: ~/cast/config.env (KEY=VALUE), see config.env.example.
+"""
+import json, os, secrets, subprocess, sys, time, urllib.request, wave
+from pathlib import Path
+
+HOME = Path(os.environ.get("CAST_HOME", Path.home() / "cast"))
+RATE, WIDTH, CHANNELS = 22050, 2, 1
+BEEP_SECONDS = 0.6  # the wake beep is 0.52 s; anything shorter is treated as a beep
+
+
+def config():
+    cfg = {"LOCAL": "1", "BEEP": "1", "WEBHOOK_URL": "", "BASE_URL": "", "LOCAL_CMD":
+           "aplay -D speaker -r 22050 -c 1 -f S16_LE -t raw"}
+    try:
+        for line in (HOME / "config.env").read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip().strip('"')
+    except OSError:
+        pass
+    return cfg
+
+
+def log(msg):
+    try:
+        with open(HOME / "cast.log", "a") as f:
+            f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def main():
+    cfg = config()
+    local = None
+    if cfg["LOCAL"] == "1":
+        local = subprocess.Popen(cfg["LOCAL_CMD"].split(), stdin=subprocess.PIPE)
+    data = bytearray()
+    started = time.time()
+    stdin = sys.stdin.buffer
+    while True:
+        chunk = stdin.read1(4096)
+        if not chunk:
+            break
+        data += chunk
+        if local and local.stdin:
+            try:
+                local.stdin.write(chunk)
+                local.stdin.flush()
+            except OSError:
+                local = None
+    if local:
+        try:
+            local.stdin.close()
+            local.wait(timeout=60)
+        except Exception:
+            pass
+    seconds = len(data) / (RATE * WIDTH * CHANNELS)
+    if seconds < 0.05:
+        return
+    kind = "beep" if seconds <= BEEP_SECONDS else "speech"
+    if kind == "beep" and cfg["BEEP"] != "1":
+        return
+    if not cfg["WEBHOOK_URL"] or not cfg["BASE_URL"]:
+        log("not configured, nothing cast")
+        return
+    out = HOME / "out"
+    out.mkdir(exist_ok=True)
+    for old in out.glob("*.wav"):
+        if time.time() - old.stat().st_mtime > 600:
+            old.unlink(missing_ok=True)
+    name = secrets.token_urlsafe(12) + ".wav"
+    with wave.open(str(out / name), "wb") as w:
+        w.setnchannels(CHANNELS), w.setsampwidth(WIDTH), w.setframerate(RATE)
+        w.writeframes(bytes(data))
+    body = json.dumps({"url": f"{cfg['BASE_URL'].rstrip('/')}/{name}", "kind": kind,
+                       "seconds": round(seconds, 2)}).encode()
+    req = urllib.request.Request(cfg["WEBHOOK_URL"], body, {"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=5).read()
+        log(f"cast {kind} {seconds:.1f}s (audio ready {time.time() - started:.1f}s after start)")
+    except Exception as exc:
+        log(f"webhook failed: {exc}")
+
+
+try:
+    main()
+except Exception as exc:  # never break the satellite
+    log(f"error: {exc!r}")

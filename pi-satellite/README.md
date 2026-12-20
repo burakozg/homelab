@@ -53,6 +53,37 @@ It failed with an upstream audio-key error. Spotify is played to the Pi over
 AirPlay instead. Do not re-enable `spotifyd`. The Bluetooth speaker setup was
 removed at the owner's request.
 
+## Replies on the Marshall (since 2026-12-20)
+
+The satellite's playback command is `~/cast/cast-snd` (source: [`cast/`](cast/)), not
+`aplay`. It plays the sound on the Pi too while `LOCAL=1`, saves a WAV copy served by
+`cast-files.service` (port 8765, only the `~/cast/out` folder, files older than 10
+minutes are deleted) and posts its address to a Home Assistant webhook. The Home
+Assistant automation **Voice - reply on Marshall** has Music Assistant play it on the
+Marshall as an announcement, so music pauses or ducks and then resumes.
+
+```
+satellite ─► cast-snd ─┬─► aplay (while LOCAL=1)
+                       └─► WAV + webhook ─► HA ─► Music Assistant ─► Marshall
+```
+
+Config is `~/cast/config.env` (mode 600; see [`cast/config.env.example`](cast/config.env.example)):
+
+| Key | Meaning |
+|---|---|
+| `LOCAL` | `1` also play on the Pi's speaker, `0` Marshall only (needed when the speaker is unplugged: the Pi has no sound device then) |
+| `BEEP` | `1` cast the 0.5 s wake beep too, `0` drop it (a beep that arrives late is worse than none) |
+
+The log is `~/cast/cast.log`: it records each cast and how long the audio took to be
+ready. The beep was shorter than 0.6 s; anything shorter is treated as a beep.
+
+**Way back:** in `/etc/systemd/system/wyoming-satellite.service` change
+`--snd-command "/home/rhasspy/cast/cast-snd"` to
+`--snd-command "aplay -D speaker -r 22050 -c 1 -f S16_LE -t raw"`, then
+`sudo systemctl daemon-reload && sudo systemctl restart wyoming-satellite`. A copy of
+the old unit is `~/wyoming-satellite.service.bak-before-cast`. The Pi's weekly backup
+carries `~/cast` and the unit, but the webhook address in `config.env` is a secret.
+
 ## When replies do not come
 
 1. **Satellite:** `systemctl status wyoming-satellite` and its journal. A line

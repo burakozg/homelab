@@ -1,0 +1,11 @@
+[Unit]
+Description=Serve the satellite's sound files to Music Assistant
+After=network-online.target
+
+[Service]
+User=rhasspy
+ExecStart=/usr/bin/python3 -m http.server 8765 --bind <pi address> --directory /home/rhasspy/cast/out
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
