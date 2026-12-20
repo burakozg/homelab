@@ -47,6 +47,9 @@ address). Both route entries are hand-added in the server's Traefik
 - **Voice needs a device and a name to play.** "Play Metallica on <speaker>" works
   (a misspelling still resolves); "play Spotify" or a request with no speaker does
   not, and the language-model fallback then replies that it cannot control music.
+- **Say "the song".** "Play X on <speaker>" searches every type and can match an
+  artist of that name (it then shuffles that artist's top tracks). "Play the song X
+  on <speaker>" searches tracks only and finds the right recording.
 - Assist answers "Playing media" when Music Assistant accepts the request, even if
   the speaker then fails; the Music Assistant log is the truth.
 
