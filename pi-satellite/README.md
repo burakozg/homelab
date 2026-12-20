@@ -74,6 +74,10 @@ Config is `~/cast/config.env` (mode 600; see [`cast/config.env.example`](cast/co
 | `LOCAL` | `1` also play on the Pi's speaker, `0` Marshall only (needed when the speaker is unplugged: the Pi has no sound device then) |
 | `BEEP` | `1` cast the 0.5 s wake beep too, `0` drop it (a beep that arrives late is worse than none) |
 
+Current setting (2026-12-20): `LOCAL=0`, `BEEP=1`. The Pi's speaker is unplugged and
+the delay of the beep and the reply on the Marshall was judged reasonable. Plug the
+speaker back in and set `LOCAL=1` if the Pi should also speak (and for AirPlay).
+
 The log is `~/cast/cast.log`: it records each cast and how long the audio took to be
 ready. The beep was shorter than 0.6 s; anything shorter is treated as a beep.
 
