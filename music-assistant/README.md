@@ -53,6 +53,25 @@ address). Both route entries are hand-added in the server's Traefik
 - Assist answers "Playing media" when Music Assistant accepts the request, even if
   the speaker then fails; the Music Assistant log is the truth.
 
+## Voice in English and Swedish, no switching
+
+Two sets of sentences live in Home Assistant's `automations.yaml` (not tracked here;
+conversation triggers, so one pipeline understands both):
+
+- English: Assist's built-in "play the song X on <speaker>", plus the automation
+  **Voice - stop music**.
+- Swedish: **Röst - spela musik** ("spela [låten|artisten|spellistan|albumet] X på
+  marshall|rhasspy", default is a song) and **Röst - musikkontroll** (stoppa, pausa,
+  fortsätt, höj/sänk volymen). The speaker is matched loosely, because speech
+  recognition spells "Rhasspy" many ways.
+
+Whisper auto-detects the language per sentence, which only works when a sentence is
+one language: keep the speaker names short ("Marshall", "Rhasspy") so a Swedish
+sentence has no English words in it. In December 2026 `small-int8` took about
+4 s per sentence and `medium-int8` 11 to 12 s on this CPU with no clear gain, so
+`small-int8` stays. The Ollama fallback still answers anything that matches no
+sentence, and invents what it did.
+
 ## Upgrading
 
 The image is pinned by digest. Pull the new tag, check its digest, change the

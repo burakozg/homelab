@@ -23,7 +23,7 @@ normally lets the language Home Assistant sends with each request (the pipeline'
 removes that override on every start; its log line says `patched` (or warns if an
 image update moved the line). Trade-offs: every pipeline now auto-detects, a very
 short phrase can be misjudged as another language, and replies are still spoken
-in the pipeline's own voice. To go back, set `WHISPER_LANG: en`, drop the mount
+in the pipeline's own voice. Measured: `medium-int8` took 11 to 12 s per sentence against 4 s for `small-int8`, so it is not used. To go back, set `WHISPER_LANG: en`, drop the mount
 and recreate the container.
 
 ## Health and logs
