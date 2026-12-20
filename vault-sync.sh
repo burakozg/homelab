@@ -73,6 +73,7 @@ homelab/zigbee2mqtt/README.md|33 home automation/zigbee2mqtt/README.md
 homelab/zigbee2mqtt/RUNBOOK.md|33 home automation/zigbee2mqtt/RUNBOOK.md
 homelab/homeassistant/README.md|33 home automation/home-assistant/reference.md
 homelab/wyoming/README.md|33 home automation/wyoming/README.md
+homelab/music-assistant/README.md|33 home automation/music-assistant/README.md
 homelab/pi-satellite/README.md|33 home automation/pi-satellite/README.md
 clippings-topics/README.md|31 security/clippings-topics/README.md
 intake-digest/README.md|31 security/video-digest/README.md

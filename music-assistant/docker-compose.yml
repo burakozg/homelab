@@ -1,0 +1,32 @@
+# Music Assistant: plays Spotify (and other sources) to the AirPlay, Cast and
+# Apple TV speakers, and gives Home Assistant's voice assistant "play X in the
+# kitchen". Lives on the server at /share/Container/music-assistant/ (state in ./data).
+#
+# Host networking on purpose: it finds speakers by mDNS and the Pi, the Apple TV
+# and the Cast speakers sit on the devices VLAN, which the host has a leg in
+# (../server/files/device-vlan.sh). The web UI and API listen on port 8095 on
+# every host address, so they are reachable on the LAN: the login Music Assistant
+# asks for on first start is the only protection, and it must never be exposed to
+# the internet. Home Assistant (macvlan, cannot reach the host's main address)
+# connects through the host's lanshim address: http://<SHIM_IP>:8095 (SHIM_IP from
+# ../server/.deploy.env). Traefik serves the UI behind the central login.
+name: music-assistant
+
+services:
+  music-assistant:
+    image: ghcr.io/music-assistant/server@sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc  # 2.11.1
+    container_name: music-assistant
+    restart: unless-stopped
+    network_mode: host
+    security_opt:
+      - apparmor=unconfined
+    environment:
+      TZ: Europe/Stockholm
+    volumes:
+      - /share/Container/music-assistant/data:/data
+    command: --data-dir /data --cache-dir /data/cache
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

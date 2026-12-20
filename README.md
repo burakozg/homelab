@@ -39,6 +39,7 @@ any of them differently.)
 | Home Assistant | The hub: devices, automations, the Assist voice pipeline. | [`homeassistant/`](homeassistant/README.md) |
 | Zigbee2MQTT + Mosquitto | Zigbee devices over MQTT, through the SLZB network adapter; includes `z2m-watchdog`. | [`zigbee2mqtt/`](zigbee2mqtt/README.md), [runbook](zigbee2mqtt/RUNBOOK.md) |
 | Matter server | Matter and Thread devices. | [`matter/`](matter/docker-compose.yml) |
+| Music Assistant | Plays Spotify to the Pi, the Apple TV and the Cast speakers; voice "play X" through Home Assistant. | [`music-assistant/`](music-assistant/README.md) |
 | Wyoming services | Speech to text, text to speech and wake word. | [`wyoming/`](wyoming/README.md) |
 | Pi voice satellite | Microphone and speaker for Assist; also an AirPlay speaker. | [`pi-satellite/`](pi-satellite/README.md) |
 
