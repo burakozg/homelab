@@ -88,6 +88,18 @@ ready. The beep was shorter than 0.6 s; anything shorter is treated as a beep.
 the old unit is `~/wyoming-satellite.service.bak-before-cast`. The Pi's weekly backup
 carries `~/cast` and the unit, but the webhook address in `config.env` is a secret.
 
+## Microphone level
+
+The USB microphone ("Device") has a capture gain of 0 to +23.8 dB plus an automatic gain
+control. On 2026-12-20 it was at 0 dB and the recordings peaked at about 4% of full
+scale (639 of 32767), so Whisper returned an empty text and the satellite said "No
+text recognized" even though the voice reached Home Assistant. Setting
+`amixer -c Device sset Mic 16` (+23.8 dB) fixed it, and `sudo alsactl store` keeps it
+across reboots. Check the level when speech is not understood: debug-record with
+`--debug-recording-dir <dir>` on the satellite's command line (saves what the Pi
+sends to Home Assistant; delete the folder afterwards) and look at the peak. Speech
+should peak in the thousands.
+
 ## When replies do not come
 
 1. **Satellite:** `systemctl status wyoming-satellite` and its journal. A line
