@@ -84,6 +84,14 @@ conversation triggers, so one pipeline understands both):
   The `climate.living_room` and `climate.dining_room` entities are disabled, which is
   why Assist's built-in "set temperature" did nothing for those rooms.
 
+- Weather forecast (English only): **Voice - weather forecast**. "What's the weather
+  today / tomorrow / this week / this weekend / next week" reads `weather.forecast_home`
+  through `weather.get_forecasts`, so it works without the entity being exposed to
+  Assist. This week is the next five days; next week is the coming Monday to Sunday as
+  far as the forecast reaches. Plain "what's the weather" is Assist's own sentence and
+  needs `weather.forecast_home` exposed (Settings → Voice assistants → Expose): weather
+  is not in Home Assistant's default exposed domains.
+
 Whisper auto-detects the language per sentence, which only works when a sentence is
 one language: keep the speaker names short ("Marshall", "Rhasspy") so a Swedish
 sentence has no English words in it. In December 2026 `small-int8` took about
