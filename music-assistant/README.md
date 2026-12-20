@@ -81,6 +81,17 @@ sentence has no English words in it. In December 2026 `small-int8` took about
 `small-int8` stays. The Ollama fallback still answers anything that matches no
 sentence, and invents what it did.
 
+## Rhasspy is disabled as a target
+
+Since 2026-12-20 the Pi's AirPlay player "Rhasspy" is switched off in Music Assistant
+(Settings → Players → Rhasspy → enabled), because its speaker is unplugged and the
+assistant's voice goes to the Marshall instead
+([`pi-satellite/`](../pi-satellite/README.md)). To use the Pi as a music target
+again: plug its speaker back in, set `LOCAL=1` in its `~/cast/config.env` if it
+should also speak, and enable the player. While it is disabled, "spela … på
+rhasspy" and "stop the music" still name it; the missing player is ignored by the
+stop command and makes the Swedish play sentence fail.
+
 ## Upgrading
 
 The image is pinned by digest. Pull the new tag, check its digest, change the
