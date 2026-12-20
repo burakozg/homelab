@@ -60,8 +60,8 @@ conversation triggers, so one pipeline understands both):
 
 - English: Assist's built-in "play the song X on <speaker>", plus the automation
   **Voice - stop music**.
-- Swedish: **Röst - spela musik** ("spela [låten|artisten|spellistan|albumet] X på
-  marshall|rhasspy", default is a song) and **Röst - musikkontroll** (stoppa, pausa,
+- Swedish: **Röst - spela musik** ("spela [låten|artisten|spellistan|albumet] X [på]
+  marshall|rhasspy", default is a song; "på" is optional) and **Röst - musikkontroll** (stoppa, pausa,
   fortsätt, höj/sänk volymen). The speaker is matched loosely, because speech
   recognition spells "Rhasspy" many ways.
 

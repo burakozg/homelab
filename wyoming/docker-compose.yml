@@ -41,6 +41,9 @@ services:
       # pipeline language overrides it). English and Swedish both work.
       WHISPER_LANG: auto
       WHISPER_LANGS: en,sv   # auto-detect only chooses between these (custom-cont-init.d)
+      # A hint, not a command: biases spelling toward these words (song titles,
+      # speaker names, command words). Keep it short.
+      WHISPER_PROMPT: "Spela ja må hon leva på Marshall. Spela tre peppargubbar på Rhasspy. Spela blinka lilla stjärna. Stoppa musiken. Play the song ja må hon leva on Marshall."
     volumes:
       - ./faster-whisper:/config
       - ./custom-cont-init.d:/custom-cont-init.d:ro
