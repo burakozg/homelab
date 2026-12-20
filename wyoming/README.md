@@ -21,7 +21,11 @@ directly and streams audio to HA only after the wake word.
 normally lets the language Home Assistant sends with each request (the pipeline's,
 `en`) override that, so auto-detect never ran. `custom-cont-init.d/10-language-follows-setting.sh`
 removes that override on every start; its log line says `patched` (or warns if an
-image update moved the line). Trade-offs: every pipeline now auto-detects, a very
+image update moved the line). Unrestricted auto-detect guessed Turkish and Russian for accented Swedish (and wrote
+the sentence in that language), so `custom-cont-init.d/20-limit-detected-languages.sh`
+restricts it to the languages in `WHISPER_LANGS` (`en,sv`): still per sentence, but a
+choice between only those. Add a language there if the household needs one.
+Trade-offs: every pipeline now auto-detects, a very
 short phrase can be misjudged as another language, and replies are still spoken
 in the pipeline's own voice. Measured: `medium-int8` took 11 to 12 s per sentence against 4 s for `small-int8`, so it is not used. To go back, set `WHISPER_LANG: en`, drop the mount
 and recreate the container.

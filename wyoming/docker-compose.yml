@@ -40,6 +40,7 @@ services:
       # auto: detected per request (needs the init script below, or Home Assistant's
       # pipeline language overrides it). English and Swedish both work.
       WHISPER_LANG: auto
+      WHISPER_LANGS: en,sv   # auto-detect only chooses between these (custom-cont-init.d)
     volumes:
       - ./faster-whisper:/config
       - ./custom-cont-init.d:/custom-cont-init.d:ro
