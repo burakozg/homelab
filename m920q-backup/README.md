@@ -68,8 +68,15 @@ restore steps are inside it (`info/RESTORE.txt`). It is **not encrypted** and
 holds the Wi-Fi password, password hashes, SSH keys and Bluetooth pairings.
 
 The server's key for the Pi can only run `pi-backup-stream` (as root), and only
-from the server's address. If the Pi's address or host key changes, update
-`PI_SSH` and run `./install.sh` again.
+from the server's addresses: the `from=` list in the Pi's `~/.ssh/authorized_keys`
+must contain **every address the server can connect from**. The server reaches the
+Pi (on the devices VLAN) through its VLAN interface, so the source is that
+interface's address, not the main one. When that list was one address short, the
+weekly run failed from 2026-12-13 to 2026-12-20 with "Permission denied", and the
+Pi's `auth.log` said "correct key but not from a permitted host". If the Pi's
+address or host key changes, update `PI_SSH` and run `./install.sh` again; if the
+server's interfaces change, update `from=` as well (`ip route get <Pi address>`
+shows the source address to allow).
 
 ```sh
 sudo systemctl start rhasspy-backup            # back up now
