@@ -21,7 +21,7 @@ Pressing the button of the page that is open goes back to Home.
 ```
 build.py    snapshot -> page JSON (pure functions; what goes where)
 live.py     the pages worked out on a press (Home Assistant, servers, network)
-server.py   HTTP on :8090 (token), and `--build` for the nightly job
+server.py   HTTP on :8090 in the container, published as :8091 (token), and `--build` for the nightly job
 frame/      MicroPython for the Pico: main.py, draw.py, net.py (+ helpers from the calendar)
 preview.py  render a page JSON to a PNG with the frame's own draw.py (layout check)
 ```
@@ -40,7 +40,7 @@ trend appears after a few nights (`credits-history.json`, one row per day).
 ```sh
 cp deploy.env.example .deploy.env     # INKY_TOKEN (openssl rand -hex 16), HA_URL, HA_TOKEN, DNS_IP, GATEWAY_IP
 cd ../nas-jobs && ./deploy            # ships the image, inky.env, starts both containers
-curl -H "X-Inky-Token: $INKY_TOKEN" http://<server>:8090/page/home
+curl -H "X-Inky-Token: $INKY_TOKEN" http://<server>:8091/page/home
 
 cp frame/secrets.py.example frame/secrets.py   # WiFi, DASH_URL, DASH_TOKEN
 # copy frame/*.py to the Pico (Thonny / mpremote); main.py runs at boot

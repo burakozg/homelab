@@ -96,7 +96,7 @@ services:
       VAULT_BACKUP_DIR: /backups
       INKY_DIR: /data/inky
     ports:
-      - "8090:8090"
+      - "8091:8090"   # host 8091: intake-digest already publishes 8090
     volumes:
       - NAS_APP_DIR_PLACEHOLDER/data:/data:ro
       - NAS_APP_DIR_PLACEHOLDER/data/inky:/data/inky
