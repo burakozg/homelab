@@ -59,7 +59,31 @@ def render(out: Path) -> list[str]:
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     os.chmod(path, 0o600)
+    problems += render_inky(out)
     return problems
+
+
+#: What the dashboard server reads; everything else in its `.deploy.env` is ignored.
+INKY_VARS = ("INKY_TOKEN", "INKY_PORT", "HA_URL", "HA_TOKEN", "DNS_IP", "GATEWAY_IP")
+
+
+def render_inky(out: Path) -> list[str]:
+    """inky.env for the dashboard. Always written (compose names it as an env_file),
+    but empty when the dashboard is not configured, so the server then refuses to
+    start rather than serving on a default token."""
+    env = registry.read_env(HERE.parent / "inky-dashboard" / ".deploy.env")
+    lines = [f"{k}={env[k]}" for k in INKY_VARS if env.get(k)]
+    domain = registry.read_env(registry.PROJECTS / "homelab-auth" / ".deploy.env").get("HOMELAB_DOMAIN")
+    if domain:
+        lines.append(f"HOMELAB_DOMAIN={domain}")
+    fd = os.open(out / "inky.env", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + ("\n" if lines else ""))
+    os.chmod(out / "inky.env", 0o600)
+    if not env.get("INKY_TOKEN"):
+        # Not a problem for the jobs: the dashboard is optional and refuses to serve without it.
+        print("note: INKY_TOKEN is not set in inky-dashboard/.deploy.env - the dashboard will not serve", file=sys.stderr)
+    return []
 
 
 def main() -> int:

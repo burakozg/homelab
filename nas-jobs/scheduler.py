@@ -11,6 +11,7 @@ therefore did not happen while the laptop was shut:
     backup-hobby      03:45  backup-vault.sh
     vault-doctor      04:00  fix what is mechanically safe, then record what remains
     live              every 30 min  probe the apps, then rebuild the status page
+    inky              04:30  prepare the Inky Frame desk dashboard's pages
 
 There is no cron on the NAS, hence this. State is kept in /data/jobs.json so a
 restart does not repeat a job that already ran today, and a restart that follows
@@ -134,6 +135,11 @@ def live() -> bool:
     return ok and build == 0
 
 
+def inky() -> bool:
+    """Prepare tonight's pages for the Inky Frame (it wakes at 05:00)."""
+    return run("inky", ["python3", str(APP / "inky-dashboard" / "server.py"), "--build"], 5 * 60) == 0
+
+
 @dataclass(frozen=True)
 class Job:
     name: str
@@ -148,6 +154,8 @@ JOBS = (
     Job("backup-hobby", backup("hobby"), at=(3, 45)),
     Job("vault-doctor", vault_doctor, at=(4, 0)),
     Job("live", live, every=timedelta(minutes=30)),
+    # After both vault backups and the doctor, so the Home page reports last night's.
+    Job("inky", inky, at=(4, 30)),
 )
 
 # ── scheduling ───────────────────────────────────────────────────────────────

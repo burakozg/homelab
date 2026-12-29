@@ -28,3 +28,8 @@ server/.deploy.env
 
 # security scan: real deploy values
 security-scan/.deploy.env
+
+# Inky dashboard: real addresses and tokens, the Pico's secrets, rendered files
+inky-dashboard/.deploy.env
+inky-dashboard/frame/secrets.py
+inky-dashboard/deploy-out/

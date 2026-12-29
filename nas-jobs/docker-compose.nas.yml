@@ -41,6 +41,7 @@ services:
     # ./deploy from the Mac's git-ignored .env files; never in this file.
     env_file:
       - jobs.env
+      - inky.env
     environment:
       # POSIX rule, not a zoneinfo name: musl reads it without tzdata installed.
       TZ: CET-1CEST,M3.5.0,M10.5.0/3
@@ -63,6 +64,49 @@ services:
       retries: 3
       start_period: 30s
 
+    networks:
+      - homelab-internal
+
+  # The Inky Frame's server. Same image, so the same status code and collector;
+  # a second container because the jobs one listens for nothing on purpose.
+  # It publishes one LAN port, guarded by INKY_TOKEN (inky.env). /data is
+  # read-only except /data/inky, where it may rebuild a stale page.
+  inky-dashboard:
+    image: homelab-jobs:1
+    container_name: inky-dashboard
+    restart: unless-stopped
+    user: "JOBS_USER_PLACEHOLDER"
+    command: ["python3", "/app/inky-dashboard/server.py"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    env_file:
+      - jobs.env
+      - inky.env
+    environment:
+      TZ: CET-1CEST,M3.5.0,M10.5.0/3
+      HOMELAB_STATUS_DIR: /data
+      HOMELAB_TARGETS: /data/targets.json
+      HOMELAB_VAULT_HEALTH_FILE: /data/vault-health.json
+      VAULT_BACKUP_DIR: /backups
+      INKY_DIR: /data/inky
+    ports:
+      - "8090:8090"
+    volumes:
+      - NAS_APP_DIR_PLACEHOLDER/data:/data:ro
+      - NAS_APP_DIR_PLACEHOLDER/data/inky:/data/inky
+      - JOBS_BACKUP_DIR_PLACEHOLDER:/backups:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request as u; u.urlopen('http://127.0.0.1:8090/healthz', timeout=3)\""]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     networks:
       - homelab-internal
 

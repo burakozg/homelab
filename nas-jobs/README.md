@@ -11,6 +11,7 @@ shut.
 | `backup-hobby` | 03:45 | the same for the taster/family-calendar vault |
 | `vault-doctor` | 04:00 | `../vault-doctor.py`: fix what is mechanically safe, record the rest in `vault-health.json` |
 | `live` | every 30 min | probe the apps, write `live.json`, rebuild the Status page |
+| `inky` | 04:30 | prepare the pages for the Inky Frame desk dashboard (`../inky-dashboard`), served by the second container, `inky-dashboard` |
 
 It schedules itself (`scheduler.py`; the NAS it was written for had no cron). It keeps `jobs.json` so a
 restart does not repeat a job that ran today, and a restart after a missed slot

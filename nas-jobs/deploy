@@ -56,12 +56,13 @@ do_render() {
 stage_context() {
   local ctx="${OUT}/ctx"
   rm -rf "$ctx"
-  mkdir -p "$ctx/app/status" "$ctx/app/governance" "$ctx/app/nas-jobs"
+  mkdir -p "$ctx/app/status" "$ctx/app/governance" "$ctx/app/nas-jobs" "$ctx/app/inky-dashboard"
   cp Dockerfile "$ctx/"
   cp ../status/collect.py ../status/registry.py ../status/render.py "$ctx/app/status/"
   cp ../governance/build.py "$ctx/app/governance/"
   cp ../backup-vault.sh ../vault-doctor.py "$ctx/app/"
   cp scheduler.py "$ctx/app/nas-jobs/"
+  cp ../inky-dashboard/build.py ../inky-dashboard/live.py ../inky-dashboard/server.py "$ctx/app/inky-dashboard/"
   chmod +x "$ctx/app/backup-vault.sh" "$ctx/app/vault-doctor.py"
   echo "$ctx"
 }
@@ -72,10 +73,11 @@ do_ship() {
   local ctx
   ctx="$(stage_context)"
   nas_ship_image "$TAG" "$ctx"
-  nas_ssh "mkdir -p '${NAS_APP_DIR}/data' '${NAS_APP_DIR}/site' '${JOBS_BACKUP_DIR}'" \
+  nas_ssh "mkdir -p '${NAS_APP_DIR}/data' '${NAS_APP_DIR}/data/inky' '${NAS_APP_DIR}/site' '${JOBS_BACKUP_DIR}'" \
     || die "couldn't create the working directories on the NAS."
   nas_put "${OUT}/${NAS_COMPOSE}" "${NAS_APP_DIR}/${NAS_COMPOSE}"
   nas_put "${OUT}/jobs.env" "${NAS_APP_DIR}/jobs.env" 600
+  nas_put "${OUT}/inky.env" "${NAS_APP_DIR}/inky.env" 600
   nas_put "${OUT}/targets.json" "${NAS_APP_DIR}/data/targets.json"
 }
 
