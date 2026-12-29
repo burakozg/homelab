@@ -3,7 +3,7 @@ import json, tempfile, unittest
 from datetime import datetime
 from pathlib import Path
 
-import build, live
+import build, live, security
 
 NOW = datetime(2026, 12, 30, 5, 0)
 
@@ -84,6 +84,88 @@ class Pages(unittest.TestCase):
             self.assertNotIn("spark", {x["title"]: x for x in build.home(snap(), {}, NOW)["tiles"]}["AI CREDITS"])
 
 
+class Wording(unittest.TestCase):
+    def test_plain_detail(self):
+        raw = "15 archive(s); newest m920q-2026.tar.gz, 4125.6 MB, 236.8 h old; STALE: the newest backup is older than 26 hours"
+        self.assertEqual(build.plain_detail(raw, False), "newest copy 237h old - STALE")
+        self.assertEqual(build.plain_detail("success", True), "ran fine")
+        self.assertEqual(build.plain_detail("success", False), "did not succeed")
+        self.assertEqual(build.plain_detail("x" * 90, True), "x" * 40)
+
+    def test_backup_detail_page_is_short_enough_to_read(self):
+        s = snap()
+        s["fast"]["backups"]["offsite"]["checks"][0]["detail"] = "n; 236.8 h old; STALE: old"
+        page = build.backups_detail(s, NOW)
+        self.assertIn("newest copy 237h old - STALE", json.dumps(page))
+
+
+class Security(unittest.TestCase):
+    KEV = {"vulnerabilities": [{"cveID": "CVE-1", "vendorProject": "V", "product": "P", "dateAdded": "2026-12-29"},
+                               {"cveID": "CVE-0", "vendorProject": "V", "product": "Old", "dateAdded": "2026-11-01"}]}
+
+    @staticmethod
+    def nvd(*scores):
+        vulns = []
+        for i, sc in enumerate(scores):
+            m = {"cvssMetricV31": [{"cvssData": {"baseScore": sc}}]} if sc is not None else {}
+            vulns.append({"cve": {"id": f"CVE-2026-{i}", "metrics": m}})
+        return {"vulnerabilities": vulns}
+
+    def fetch_for(self, nvd):
+        return lambda url: self.KEV if "cisa.gov" in url else nvd
+
+    def test_collect_keeps_only_new_kev_and_scored_7_plus(self):
+        got = security.collect(["Traefik"], datetime(2026, 12, 30, 4, 30), fetch=self.fetch_for(self.nvd(9.8, 5.0, None)),
+                               pause=0)
+        self.assertEqual([(k["id"], k["mine"]) for k in got["kev"]], [("CVE-1", False)])
+        self.assertEqual([(h["id"], h["score"]) for h in got["watch"]], [("CVE-2026-0", 9.8)])
+        self.assertEqual(got["unscored"], 1)
+
+    def test_a_failed_source_is_unknown_not_empty(self):
+        def fetch(url):
+            if "cisa.gov" in url:
+                raise OSError("down")
+            return self.nvd()
+        got = security.collect(["Traefik"], datetime(2026, 12, 30), fetch=fetch, pause=0)
+        self.assertIsNone(got["kev"])
+        self.assertEqual(got["watch"], [])          # NVD answered: genuinely nothing
+        got = security.collect(["Traefik"], datetime(2026, 12, 30), fetch=lambda u: 1 / 0, pause=0)
+        self.assertIsNone(got["watch"])
+        self.assertEqual(len(got["errors"]), 2)
+
+    def test_kev_is_mine_only_when_it_names_something_on_the_watchlist(self):
+        feed = {"vulnerabilities": [
+            {"cveID": "A", "vendorProject": "Traefik Labs", "product": "Traefik", "dateAdded": "2026-12-29"},
+            {"cveID": "B", "vendorProject": "Fortinet", "product": "FortiOS", "dateAdded": "2026-12-29"}]}
+        got = security.kev_new(feed, datetime(2026, 12, 30), ["Traefik"])
+        self.assertEqual([(k["id"], k["mine"]) for k in got], [("A", True), ("B", False)])
+
+    def test_watchlist_ignores_comments(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "w.txt"
+            p.write_text("# c\nTraefik  # inline\n\nOllama\n")
+            self.assertEqual(security.read_watchlist(p), ["Traefik", "Ollama"])
+
+    def test_view_tones(self):
+        now = datetime.now().astimezone()
+        ok = {"checked_at": now.isoformat(), "kev": [], "watch": [], "unscored": 0}
+        self.assertEqual(build.security_view(ok, now)[0], "good")
+        other = {"id": "C", "vendor": "v", "product": "p", "mine": False}
+        self.assertEqual(build.security_view({**ok, "kev": [other]}, now)[0], "good")    # exploited, but not ours
+        self.assertEqual(build.security_view({**ok, "kev": [{**other, "mine": True}]}, now)[0], "warn")
+        self.assertEqual(build.security_view({**ok, "watch": [{"id": "C", "score": 9.8, "keyword": "k"}]}, now)[0], "bad")
+        self.assertEqual(build.security_view({**ok, "kev": None}, now)[0], "warn")      # could not ask
+        self.assertEqual(build.security_view(None, now)[0], "warn")                       # never asked
+        old = {**ok, "checked_at": (now.replace(year=now.year - 1)).isoformat()}
+        self.assertEqual(build.security_view(old, now)[0], "warn")                        # asked, long ago
+
+    def test_home_strip_carries_the_summary(self):
+        now = datetime.now().astimezone()
+        sec = {"checked_at": now.isoformat(), "kev": [{"id": "C", "vendor": "v", "product": "p", "mine": True}, {"id": "D", "vendor": "v", "product": "q", "mine": False}], "watch": [], "unscored": 0}
+        strip = build.home(snap(), {}, NOW, sec)["tiles"][-1]
+        self.assertIn("security: 1 on your stack, 2 KEV new", json.dumps(strip))
+
+
 class Live(unittest.TestCase):
     STATES = [
         {"entity_id": "light.a", "state": "unavailable", "attributes": {"friendly_name": "Hall"}},
@@ -108,7 +190,8 @@ class Live(unittest.TestCase):
                                  days=lambda h: 5)
         d = live.servers(snap(), net, NOW)
         apps = d["tiles"][0]
-        self.assertEqual(apps["lines"][-1][1], "good")
+        self.assertEqual(apps["lines"][-2][1], "good")
+        self.assertIn("container", apps["lines"][-1][0])   # says how old container state is
         self.assertEqual(d["tiles"][1]["tone"], "bad")             # cert 5 days from expiry
 
     def test_dns_failure_is_red(self):

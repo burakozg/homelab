@@ -114,6 +114,17 @@ def network_lines(domain: str | None, dns_ip: str | None, gateway: str | None,
     return out
 
 
+def _container_age(snap: dict[str, Any]) -> list[Any]:
+    """Container state comes from the host's timer, not from this press: say when."""
+    raw = (snap.get("fast") or {}).get("deploy_collected_at")
+    try:
+        when = datetime.fromisoformat(raw).astimezone()
+    except (TypeError, ValueError):
+        return line("container state: unknown age", "warn")
+    hours = (datetime.now(UTC) - when).total_seconds() / 3600
+    return line(f"containers as of {when:%H:%M}", "warn" if hours > 3 else "")
+
+
 def servers(snap: dict[str, Any], net: list[list[Any]], now: datetime) -> dict[str, Any]:
     """Every app with its verdict, plus the network checks. `snap` already holds
     the fresh probes laid over the host's last container-state snapshot."""
@@ -129,8 +140,9 @@ def servers(snap: dict[str, Any], net: list[list[Any]], now: datetime) -> dict[s
             rows.append(line(name, "good"))
     # Problems first, so a long list never pushes the red rows off the page.
     rows.sort(key=lambda r: r[1] == "good")
+    rows = rows[:17] + [_container_age(snap)]
     net_tone = build.worst(*(r[1] for r in net)) if net else "info"
     return build.page("servers", "Servers and network", [
-        tile((COLS[0], 34, TILE_W, 424), "APPS", "bad" if bad else "good", f"{len(apps) - bad}/{len(apps)}", rows[:18]),
+        tile((COLS[0], 34, TILE_W, 424), "APPS", "bad" if bad else "good", f"{len(apps) - bad}/{len(apps)}", rows),
         tile((COLS[1], 34, TILE_W, 424), "NETWORK", net_tone, "", net),
     ], now)

@@ -1,0 +1,14 @@
+# Software this homelab runs. One NVD keyword per line; '#' starts a comment.
+# The nightly build asks NVD for CVEs published in the last day that match a
+# line and scores CVSS 7 or more. Keywords are matched against the CVE text, so
+# keep them specific ("Home Assistant", not "home").
+Home Assistant
+Traefik
+Zigbee2MQTT
+Mosquitto
+Apache CouchDB
+Open WebUI
+Ollama
+Debian Linux
+Docker Engine
+OpenSSH

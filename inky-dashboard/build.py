@@ -23,6 +23,7 @@ y 34..458, and 18 px at the bottom for the button labels.
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +36,7 @@ BUTTONS = {"a": "ha", "b": "servers", "c": "backups", "d": "dev", "e": "outlook"
 
 #: Offsite/local backups older than this are not "OK" even if the check passed.
 STALE_HOURS = 30
+STALE_SECURITY_HOURS = 36
 
 COLS = (4, 404)
 TILE_W = 392
@@ -211,6 +213,62 @@ def digest_line(snap: dict[str, Any]) -> list[Any]:
                 "good" if ok else "bad")
 
 
+def security_view(sec: dict[str, Any] | None, now: datetime) -> tuple[str, list[list[Any]], list[Any]]:
+    """(tone, detail lines, one-line summary) from security.collect's result.
+
+    Missing or old data is amber, never green: "nothing new" must mean the
+    sources were asked recently and answered.
+    """
+    if not sec:
+        return "warn", [line("security not checked yet", "warn")], line("security: not checked yet", "warn")
+    try:
+        age_h = (now.astimezone(UTC) - datetime.fromisoformat(sec["checked_at"])).total_seconds() / 3600
+    except (KeyError, ValueError, TypeError):
+        age_h = 1e9
+    kev, watch = sec.get("kev"), sec.get("watch")
+    lines: list[list[Any]] = []
+    tone = "good"
+    mine = [k for k in kev or [] if k.get("mine")]
+    for k in mine:
+        lines.append(line(f"KEV {k['id']} {k['product'] or k['vendor']}", "warn"))
+        tone = worst(tone, "warn")
+    for w in watch or []:
+        t = "bad" if w["score"] >= 9 else "warn"
+        lines.append(line(f"{w['id']} {w['score']:.1f} {w['keyword']}", t))
+        tone = worst(tone, t)
+    others = len(kev or []) - len(mine)
+    if others:
+        lines.append(line(f"{others} other exploited CVEs (KEV), not your stack", ""))
+    if sec.get("unscored"):
+        lines.append(line(f"{sec['unscored']} new stack CVEs not scored yet", ""))
+    missing = [n for n, v in (("KEV", kev), ("stack", watch)) if v is None]
+    if missing:
+        lines.append(line("could not check: " + ", ".join(missing), "warn"))
+        tone = worst(tone, "warn")
+    if age_h > STALE_SECURITY_HOURS:
+        lines.append(line(f"last checked {age_h:.0f}h ago", "warn"))
+        tone = worst(tone, "warn")
+    if not lines:
+        lines = [line("nothing new", "good")]
+    yours = "?" if kev is None and watch is None else str(len(mine) + len(watch or []))
+    return tone, lines, line(f"security: {yours} on your stack, {'?' if kev is None else len(kev)} KEV new", tone)
+
+
+_AGE = re.compile(r"([\d.]+) h old")
+
+
+def plain_detail(detail: Any, ok: bool) -> str:
+    """The useful part of a backup check's detail string, in few words."""
+    text = str(detail or "")
+    ages = [float(a) for a in _AGE.findall(text)]
+    if ages:
+        out = (f"copies up to {max(ages):.0f}h old" if len(ages) > 1 else f"newest copy {ages[0]:.0f}h old")
+        return out + (" - STALE" if "STALE" in text or not ok else "")
+    if text.strip().lower() == "success":
+        return "ran fine" if ok else "did not succeed"
+    return text[:40]
+
+
 # ── history (the one thing that is not a pure function) ──────────────────────
 
 
@@ -243,7 +301,8 @@ def series(hist: dict[str, dict[str, float]], name: str) -> list[float]:
 # ── the pages ────────────────────────────────────────────────────────────────
 
 
-def home(snap: dict[str, Any], hist: dict[str, dict[str, float]], now: datetime) -> dict[str, Any]:
+def home(snap: dict[str, Any], hist: dict[str, dict[str, float]], now: datetime,
+         sec: dict[str, Any] | None = None) -> dict[str, Any]:
     apps = _apps(snap)
     bad = [(n, p) for n, a in sorted(apps.items()) if (p := app_problem(a))]
     svc_tone = worst(*(p[0] for _, p in bad)) if bad else ("good" if apps else "warn")
@@ -259,7 +318,7 @@ def home(snap: dict[str, Any], hist: dict[str, dict[str, float]], now: datetime)
         tile((COLS[1], 34, TILE_W, 190), "BACKUPS", b_tone, "OK" if b_tone == "good" else "CHECK", b_lines[:6]),
         tile((COLS[0], 228, TILE_W, 170), "AI CREDITS", c_tone, "", c_lines, spark),
         tile((COLS[1], 228, TILE_W, 170), "CODE DRIFT", d_tone, str(d_count) if d_count else "0", d_lines[:5]),
-        tile((COLS[0], 402, 2 * TILE_W + 8, 56), "", "info", "", [tests_line(snap), digest_line(snap)]),
+        tile((COLS[0], 402, 2 * TILE_W + 8, 56), "", "info", "", [tests_line(snap), security_view(sec, now)[2]]),
     ], now)
 
 
@@ -269,9 +328,9 @@ def backups_detail(snap: dict[str, Any], now: datetime) -> dict[str, Any]:
     tone, lines = backup_view(snap)
     checks = []
     for c in ((b.get("offsite") or {}).get("checks") or []):
-        short = str(c.get("detail", ""))[:58]
-        checks.append(line(f"{c.get('name')}", "good" if c.get("ok") else "bad"))
-        checks.append(line("  " + short, ""))
+        name = SHORT.get(c.get("name"), c.get("name", "check"))
+        checks.append(line(name, "good" if c.get("ok") else "bad"))
+        checks.append(line("  " + plain_detail(c.get("detail"), bool(c.get("ok"))), ""))
     return page("backups", "Backups", [
         tile((COLS[0], 34, TILE_W, 424), "VAULT AND SUMMARY", tone, "", lines),
         tile((COLS[1], 34, TILE_W, 424), "OFFSITE CHECKS", tone, "", checks[:20]),
@@ -287,7 +346,8 @@ def dev(snap: dict[str, Any], hist: dict[str, dict[str, float]], now: datetime) 
     ], now)
 
 
-def outlook(snap: dict[str, Any], now: datetime, cert_days: int | None = None) -> dict[str, Any]:
+def outlook(snap: dict[str, Any], now: datetime, cert_days: int | None = None,
+            sec: dict[str, Any] | None = None) -> dict[str, Any]:
     pk = (snap.get("slow") or {}).get("packages") or {}
     outdated = [line(f"{n}: {p['count']} outdated", "warn") for n, p in sorted(pk.items())
                 if p.get("checked") and p.get("count")]
@@ -295,24 +355,27 @@ def outlook(snap: dict[str, Any], now: datetime, cert_days: int | None = None) -
     if cert_days is not None:
         cert = [line(f"certificate valid {cert_days} more days",
                      "bad" if cert_days < 10 else "warn" if cert_days < 21 else "good")]
+    sec_tone, sec_lines, _ = security_view(sec, now)
     vh = (snap.get("fast") or {}).get("vault_health") or {}
     vault = [line(f"vault doctor: {vh.get('summary') or 'no report'}", "")] if vh else []
     return page("outlook", "Outlook", [
-        tile((COLS[0], 34, TILE_W, 424), "PACKAGES", "warn" if outdated else "good", "",
-             outdated[:16] or [line("nothing outdated", "good")]),
+        tile((COLS[0], 34, TILE_W, 190), "SECURITY", sec_tone, str(len(sec_lines)) if sec_tone != "good" else "",
+             sec_lines[:6]),
+        tile((COLS[0], 228, TILE_W, 230), "PACKAGES", "warn" if outdated else "good", "",
+             outdated[:8] or [line("nothing outdated", "good")]),
         tile((COLS[1], 34, TILE_W, 424), "HOUSEKEEPING", "info", "",
              [tests_line(snap), digest_line(snap), *cert, *vault]),
     ], now)
 
 
 def nightly(snap: dict[str, Any], hist: dict[str, dict[str, float]], now: datetime,
-            cert_days: int | None = None) -> dict[str, dict[str, Any]]:
+            cert_days: int | None = None, sec: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """Every page the night can prepare, by name."""
     return {
-        "home": home(snap, hist, now),
+        "home": home(snap, hist, now, sec),
         "backups": backups_detail(snap, now),
         "dev": dev(snap, hist, now),
-        "outlook": outlook(snap, now, cert_days),
+        "outlook": outlook(snap, now, cert_days, sec),
     }
 
 

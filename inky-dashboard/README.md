@@ -60,9 +60,18 @@ python3 -m unittest tests
 The preview approximates the Pico's 8-px bitmap font; check real pixels on the
 panel once.
 
+## Security tile
+
+The nightly build asks CISA's KEV feed and NVD (`security.py`). It counts what is
+new *for this stack*: KEV entries naming something in `watchlist.txt`, and NVD
+CVEs at CVSS 7+ matching a watchlist keyword. Other KEV entries (several a day)
+are only counted, never coloured. A source that cannot be reached shows amber
+("could not check"), never "nothing new". Edit `watchlist.txt` and redeploy
+`nas-jobs` to change what is watched; NVD allows 5 requests per 30 s without a
+key, so the build paces itself (about a minute).
+
 ## Known gaps
 
-- No CVE count: nothing records one yet. The Outlook page shows the security
-  digest's last run instead.
 - Container state is the host timer's (`homelab-status.timer`), so button B shows
-  it as of its last run; health is probed on the press.
+  it as of its last run (the page says when); health is probed on the press.
+- The credit trend line needs three nights of history before it appears.

@@ -62,7 +62,7 @@ stage_context() {
   cp ../governance/build.py "$ctx/app/governance/"
   cp ../backup-vault.sh ../vault-doctor.py "$ctx/app/"
   cp scheduler.py "$ctx/app/nas-jobs/"
-  cp ../inky-dashboard/build.py ../inky-dashboard/live.py ../inky-dashboard/server.py "$ctx/app/inky-dashboard/"
+  cp ../inky-dashboard/build.py ../inky-dashboard/live.py ../inky-dashboard/server.py ../inky-dashboard/security.py ../inky-dashboard/watchlist.txt "$ctx/app/inky-dashboard/"
   chmod +x "$ctx/app/backup-vault.sh" "$ctx/app/vault-doctor.py"
   echo "$ctx"
 }

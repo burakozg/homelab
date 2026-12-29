@@ -33,8 +33,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "status"))
 
 import build  # noqa: E402
 import live  # noqa: E402
+import security  # noqa: E402
 
 OUT = Path(os.environ.get("INKY_DIR", "/data/inky"))
+WATCHLIST = Path(os.environ.get("INKY_WATCHLIST", Path(__file__).resolve().parent / "watchlist.txt"))
 TOKEN = os.environ.get("INKY_TOKEN", "")
 DOMAIN = os.environ.get("HOMELAB_DOMAIN") or None
 #: A prepared page older than this is rebuilt on request instead of served.
@@ -54,7 +56,14 @@ def build_nightly(now: datetime | None = None) -> list[str]:
     snap = snapshot()
     hist = build.record_credits(snap, OUT / "credits-history.json", now.strftime("%Y-%m-%d"))
     days = live.cert_days(f"traefik.{DOMAIN}") if DOMAIN else None
-    pages = build.nightly(snap, hist, now, days)
+    sec = security.collect(security.read_watchlist(WATCHLIST))
+    if sec["kev"] is not None or sec["watch"] is not None:
+        security.save(sec, OUT / "security.json")
+    else:
+        # Both sources failed: keep last night's answer (it ages, and says so)
+        # rather than replace it with nothing.
+        sec = security.load(OUT / "security.json") or sec
+    pages = build.nightly(snap, hist, now, days, sec)
     for name, doc in pages.items():
         tmp = OUT / f"{name}.json.tmp"
         tmp.write_text(json.dumps(doc, separators=(",", ":")), encoding="utf-8")
