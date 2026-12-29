@@ -78,11 +78,20 @@ def wake_button():
     return None
 
 
-def show(page):
-    inky_frame.button_a.led_on()
+def led(button):
+    """The LED of the button that caused this wake (None: RTC alarm, no LED)."""
+    return {"a": inky_frame.button_a, "b": inky_frame.button_b, "c": inky_frame.button_c,
+            "d": inky_frame.button_d, "e": inky_frame.button_e}.get(button)
+
+
+def show(page, button=None):
+    lamp = led(button)
+    if lamp:
+        lamp.led_on()
     ok = net.connect_wifi()
     doc, offline = (net.fetch_page(page, page in LIVE) if ok else (None, True))
-    inky_frame.button_a.led_off()
+    if lamp:
+        lamp.led_off()
     if clock_valid():
         try:
             inky_frame.pico_rtc_to_pcf()
@@ -121,7 +130,7 @@ def usb_loop(current):
                     break
             time.sleep(0.1)
         current = pick(btn, current)
-        show(current)
+        show(current, btn)
         save_state(current)
         net.disconnect_wifi()
         time.sleep(0.5)
@@ -133,8 +142,9 @@ def run():
             inky_frame.pcf_to_pico_rtc()
     except Exception:
         pass
-    current = pick(wake_button(), load_state())
-    show(current)
+    btn = wake_button()
+    current = pick(btn, load_state())
+    show(current, btn)
     save_state(current)
     net.disconnect_wifi()
     arm_wake_alarm()
