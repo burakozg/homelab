@@ -7,7 +7,7 @@ Nightly backup of the Docker server to the NAS.
 | When | 02:30 daily; a missed run happens after the next start; failures retry |
 | What | `/share/Container` (data, config, `.env`), Docker volumes, host settings |
 | Not included | Docker images, the operating system |
-| Databases | SQLite files are snapshotted with the online backup API, apps keep running |
+| Databases | SQLite files are snapshotted with the online backup API, apps keep running. A database that stays locked for 10 minutes is skipped with a `WARNING` line and listed again at the end of the run, so one stuck file cannot hold the whole backup (it once held it for nine days) |
 | Where | `NAS_BACKUP_DIR`, on a different volume from the old app folders |
 | Kept | the newest 14, and anything younger than 14 days |
 | Access | a key restricted to `receive.sh`: add, list, fetch. No shell, no overwrite |

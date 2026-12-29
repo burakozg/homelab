@@ -27,6 +27,7 @@ setup also keep their files here ([`traefik/`](traefik/), [`wyoming/`](wyoming/)
 | **vault-ask** | Answers questions against the Obsidian vault (semantic retrieval plus the link graph), read-only — the web is only a labelled fallback. | [vault-ask](https://github.com/burakozg/vault-ask) |
 | **shortlist** | A decision workspace for buying things: one persistent research conversation per decision, alongside a living comparison document it proposes edits to. | not yet published |
 | **storyteller** | Interactive picture stories for a young child, steered by tapping answer buttons. | [storyteller](https://github.com/burakozg/storyteller) |
+| **daily-tldr** | One daily TL;DR across the security and podcast digests (email, 07:30), and weekly long reads for an old Sony PRS-505 e-reader: the newest starred podcasts, video and PDF summaries as small books in collections, updated by a launch agent when the reader is plugged in. | [daily-tldr](https://github.com/burakozg/daily-tldr) |
 | **homelab-auth** | One login for the homelab: replaces five apps' separate admin-panel keys with a single session, checked by Traefik's `forwardAuth` in front of each. See its own README for the DNS/cookie-domain mechanics. | [homelab-auth](https://github.com/burakozg/homelab-auth) |
 
 (Links assume each repo is published under this name — update if you named

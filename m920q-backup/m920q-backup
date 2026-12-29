@@ -10,7 +10,7 @@
 
 Restore also accepts an archive name:  m920q-backup restore DIR NAME
 """
-import datetime, fcntl, glob, hashlib, os, shutil, sqlite3, subprocess, sys, tarfile, tempfile
+import datetime, fcntl, glob, hashlib, os, shutil, sqlite3, subprocess, sys, tarfile, tempfile, time
 
 CONF = "/etc/m920q-backup.conf"
 SOURCES = ["/share/Container", "/var/lib/docker/volumes",
@@ -83,6 +83,36 @@ def check_db(path):
     return "ok"
 
 
+SNAPSHOT_SECONDS = 600       # a database locked this long is skipped, not waited for
+SKIPPED = []                 # databases left out of this run, listed again at the end
+
+
+class SnapshotTimeout(Exception):
+    pass
+
+
+def snapshot(path, copy, seconds=SNAPSHOT_SECONDS, busy=60):
+    """Online backup of one database, with a deadline.
+
+    sqlite3's backup() retries for ever while the source stays locked. One database
+    that an application kept locked (music-assistant's audio_analysis.db) held the
+    whole nightly run for nine days, and as a oneshot service that never exits it
+    also stopped the timer from starting any later run.
+    """
+    end = time.monotonic() + seconds
+
+    def progress(status, remaining, total):
+        if time.monotonic() > end:
+            raise SnapshotTimeout(f"still locked after {seconds} s")
+
+    src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=busy)
+    dst = sqlite3.connect(copy)
+    try:
+        src.backup(dst, pages=1024, progress=progress, sleep=0.25)
+    finally:
+        dst.close(); src.close()
+
+
 def add(tar, path, tmp):
     info = tar.gettarinfo(path, arcname=path.lstrip("/"))
     if info is None:                     # sockets and the like
@@ -98,10 +128,16 @@ def add(tar, path, tmp):
         # Online backup: consistent even while the application is writing.
         if os.path.exists(copy):
             os.remove(copy)
-        src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=60)
-        dst = sqlite3.connect(copy)
-        src.backup(dst)
-        dst.close(); src.close()
+        try:
+            snapshot(path, copy)
+        except (SnapshotTimeout, sqlite3.OperationalError) as err:
+            if isinstance(err, sqlite3.OperationalError) and not any(w in str(err) for w in ("locked", "busy")):
+                raise                    # corrupt or unreadable: that must fail loudly
+            print(f"  WARNING database {path} skipped: {err}")
+            SKIPPED.append(path)
+            for extra in glob.glob(glob.escape(copy) + "*"):
+                os.remove(extra)
+            return
         print(f"  database {path}: {check_db(copy)}")
     else:
         shutil.copyfile(path, copy)      # a stable copy, so the size cannot change under tar
@@ -170,6 +206,8 @@ def run():
         raise
     size = os.path.getsize(archive)
     print(f"built {name}: {count} files, {size / 1e6:.1f} MB")
+    if SKIPPED:
+        print(f"WARNING: {len(SKIPPED)} database(s) are NOT in this archive (locked): " + ", ".join(SKIPPED))
     with open(archive, "rb") as f:
         subprocess.run(ssh_cmd("put", name, sha256(archive)), stdin=f, check=True)
     if (name, size) not in listing():

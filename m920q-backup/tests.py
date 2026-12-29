@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests for backup-alert, source-backup and the NAS receiver's Pi commands."""
-import gzip, hashlib, importlib.machinery, importlib.util, os, shutil, subprocess, tarfile, tempfile, unittest
+import gzip, hashlib, importlib.machinery, importlib.util, os, shutil, sqlite3, subprocess, tarfile, tempfile, time, unittest
 from pathlib import Path
 
 _loader = importlib.machinery.SourceFileLoader("backup_alert", str(Path(__file__).with_name("backup-alert")))
@@ -49,6 +49,64 @@ class TestBackupExclusions(unittest.TestCase):
         self.assertFalse(backup.excluded_file(base + "/en_US-amy-low.onnx.json"))
         self.assertFalse(backup.excluded_file(base + "/voices.json"))
         self.assertFalse(backup.excluded_file("/share/Container/other/model.onnx"))
+
+
+class TestDatabaseSnapshot(unittest.TestCase):
+    """A database an application keeps locked must not hold the whole backup (it did, for nine days)."""
+
+    @staticmethod
+    def load():
+        return importlib.machinery.SourceFileLoader(
+            "m920q_backup", str(Path(__file__).with_name("m920q-backup"))).load_module()
+
+    def make_db(self, tmp):
+        path = os.path.join(tmp, "x.db")
+        db = sqlite3.connect(path)
+        db.execute("create table t (a)"); db.execute("insert into t values (1)"); db.commit(); db.close()
+        return path
+
+    def test_a_free_database_is_copied(self):
+        backup = self.load()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_db(tmp)
+            backup.snapshot(path, os.path.join(tmp, "copy"))
+            self.assertEqual(sqlite3.connect(os.path.join(tmp, "copy")).execute("select a from t").fetchall(), [(1,)])
+
+    def test_a_locked_database_times_out_instead_of_waiting_for_ever(self):
+        backup = self.load()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_db(tmp)
+            writer = sqlite3.connect(path, isolation_level=None)
+            writer.execute("begin exclusive")                  # the application's long write
+            started = time.monotonic()
+            with self.assertRaises((backup.SnapshotTimeout, sqlite3.OperationalError)):
+                backup.snapshot(path, os.path.join(tmp, "copy"), seconds=1, busy=0.2)
+            self.assertLess(time.monotonic() - started, 10)
+            writer.execute("rollback"); writer.close()
+
+    def test_add_skips_a_locked_database_and_keeps_going(self):
+        backup = self.load()
+        backup.SKIPPED.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.make_db(tmp)
+            other = os.path.join(tmp, "plain.txt"); Path(other).write_text("hello")
+            writer = sqlite3.connect(path, isolation_level=None)
+            writer.execute("begin exclusive")
+            backup.SNAPSHOT_SECONDS = 1
+            real = backup.snapshot
+            backup.snapshot = lambda p, c, seconds=1, busy=0.2: real(p, c, seconds=1, busy=0.2)
+            try:
+                with tarfile.open(os.path.join(tmp, "out.tar"), "w") as tar:
+                    stage = os.path.join(tmp, "stage"); os.mkdir(stage)
+                    backup.add(tar, path, stage)
+                    backup.add(tar, other, stage)
+                    names = tar.getnames()
+            finally:
+                backup.snapshot = real
+                writer.execute("rollback"); writer.close()
+            self.assertEqual(backup.SKIPPED, [path])
+            self.assertIn(other.lstrip("/"), names)
+            self.assertNotIn(path.lstrip("/"), names)
 
 
 class TestSourceBackup(unittest.TestCase):

@@ -78,6 +78,9 @@ homelab/pi-satellite/README.md|33 home automation/pi-satellite/README.md
 clippings-topics/README.md|31 security/clippings-topics/README.md
 intake-digest/README.md|31 security/video-digest/README.md
 intake-digest/deploy-out/docker-compose.nas.yml|31 security/video-digest/docker-compose.yaml.md
+daily-tldr/README.md|31 security/daily-tldr/README.md
+daily-tldr/RUNBOOK.md|31 security/daily-tldr/RUNBOOK.md
+daily-tldr/docker-compose.nas.yml|31 security/daily-tldr/docker-compose.yaml.md
 vault-ask/README.md|31 security/vault-ask/README.md
 vault-ask/OLLAMA-SETUP.md|31 security/vault-ask/OLLAMA-SETUP.md
 vault-ask/deploy-out/docker-compose.nas.yml|31 security/vault-ask/docker-compose.yaml.md
