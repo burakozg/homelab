@@ -116,6 +116,11 @@ do_check() {
   else
     echo "✗ homelab-jobs: not healthy"; bad=1
   fi
+  if nas_ssh "'${NAS_DOCKER_BIN}' ps --filter name=inky-dashboard --filter health=healthy -q" | grep -q .; then
+    echo "✓ inky-dashboard: healthy"
+  else
+    echo "✗ inky-dashboard: not healthy"; bad=1
+  fi
   now="$(nas_ssh 'date +%s')"
   newest="$(nas_ssh "stat -c %Y '${NAS_APP_DIR}/data/live.json' 2>/dev/null || echo 0")"
   age=$((now - newest))
@@ -123,6 +128,13 @@ do_check() {
     echo "✓ live.json refreshed $((age / 60)) min ago"
   else
     echo "✗ live.json is missing or older than 90 min"; bad=1
+  fi
+  newest="$(nas_ssh "stat -c %Y '${NAS_APP_DIR}/data/inky/home.json' 2>/dev/null || echo 0")"
+  age=$((now - newest))
+  if [ "$newest" -gt 0 ] && [ "$age" -lt $((30 * 3600)) ]; then
+    echo "✓ inky home page prepared $((age / 3600)) h ago"
+  else
+    echo "✗ inky home page is missing or older than 30 h (the 04:30 'inky' job)"; bad=1
   fi
   for db in the_brain hobby; do
     file="$(nas_ssh "ls -1t '${JOBS_BACKUP_DIR}/${db}-'*.json.gz 2>/dev/null | head -n 1")"

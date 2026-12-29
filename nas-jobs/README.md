@@ -18,6 +18,18 @@ restart does not repeat a job that ran today, and a restart after a missed slot
 catches up immediately. A job still running when its next slot arrives is skipped,
 not stacked. First start therefore runs everything once.
 
+## The Inky dashboard's server
+
+The same image also runs as a second container, `inky-dashboard`
+(`../inky-dashboard`): the desk e-ink display's pages, served on **host port
+8091** (container 8090; `intake-digest` already publishes 8090) behind `INKY_TOKEN`.
+It is the only thing here that listens on the LAN. It mounts `/data` read-only
+except `/data/inky`, and reads `jobs.env` (for the apps' probe keys) and
+`inky.env` (token, Home Assistant URL and token, DNS and gateway addresses),
+both rendered by `./deploy` from git-ignored `.deploy.env` files and mode 600.
+The nightly `inky` job (04:30) builds the prepared pages and fetches the security
+feeds; `./deploy run inky` does it now (about a minute: NVD is rate-limited).
+
 ## What runs elsewhere
 
 Container state, built revisions and config drift are checked by

@@ -7,10 +7,11 @@ projects converged on the same handful of solutions to the same handful of
 problems, and that's worth writing down once instead of many times.
 
 Almost nothing here is a deploy target: there's no shared code and no CI. It's
-a reference doc plus a directory — with two exceptions: [`governance/`](governance/),
+a reference doc plus a directory — with a few exceptions: [`governance/`](governance/),
 a small static site (status, architecture, models) served behind the central
-login, and [`llm-manager/`](llm-manager/), the registry that says which model each
-kind of AI work uses. The reverse proxy, voice services, Home Assistant and the server's own
+login, [`llm-manager/`](llm-manager/), the registry that says which model each
+kind of AI work uses, and [`inky-dashboard/`](inky-dashboard/), the e-ink desk
+dashboard (built here, deployed with [`nas-jobs/`](nas-jobs/)). The reverse proxy, voice services, Home Assistant and the server's own
 setup also keep their files here ([`traefik/`](traefik/), [`wyoming/`](wyoming/),
 [`homeassistant/`](homeassistant/), [`server/`](server/), [`m920q-backup/`](m920q-backup/)).
 
@@ -19,6 +20,7 @@ setup also keep their files here ([`traefik/`](traefik/), [`wyoming/`](wyoming/)
 | Project | What it does | Repo |
 |---|---|---|
 | **Family Calendar** | Self-hosted family calendar synced to a Pimoroni Inky Frame e-ink display, with AI-assisted weekly meal planning. | [family_calendar](https://github.com/burakozg/family_calendar) |
+| **inky-dashboard** | The Inky Frame 7.3" on the desk as a homelab dashboard: services, backups, AI credits, code drift and security on a page prepared each night, and Home Assistant, servers and backups checked live when a button is pressed. Lives in this repo; served by a second container from the `homelab-jobs` image. | [inky-dashboard](inky-dashboard/README.md) |
 | **Podcast Digest Agent** | Monitors podcasts, decides which episodes matter, transcribes and summarises them into a weekly Markdown digest synced to Obsidian. | [podcast-digest](https://github.com/burakozg/podcast-digest) |
 | **Security Digest** | Fetches security news, summarises and categorises it with an LLM, and delivers curated digests by email on a schedule. Runs as two independent instances from this one codebase — `security-digest` and `news-digest` — each with its own topics, schedule and Traefik route. | [security-digest](https://github.com/burakozg/security-digest) |
 | **Tasting Log** | Photo/chat capture of whisky, coffee, and other tastings via Claude vision, with lookup and Obsidian sync. | [taster](https://github.com/burakozg/taster) |

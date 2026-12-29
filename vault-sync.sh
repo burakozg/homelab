@@ -67,6 +67,7 @@ podcast-digest/DEPLOY-NAS.md|31 security/podcast-digest/DEPLOY-NAS.md
 podcast-digest/deploy-out/docker-compose.nas.yml|31 security/podcast-digest/docker-compose.yaml.md
 homelab/README.md|30 projects/homelab/README.md
 homelab/nas-jobs/README.md|30 projects/homelab/nas-jobs.md
+homelab/inky-dashboard/README.md|30 projects/homelab/inky-dashboard.md
 homelab/governance/README.md|30 projects/homelab/governance.md
 homelab/llm-manager/README.md|30 projects/homelab/llm-manager.md
 homelab/zigbee2mqtt/README.md|33 home automation/zigbee2mqtt/README.md

@@ -70,6 +70,25 @@ are only counted, never coloured. A source that cannot be reached shows amber
 `nas-jobs` to change what is watched; NVD allows 5 requests per 30 s without a
 key, so the build paces itself (about a minute).
 
+## Backups and recovery
+
+- **Server side:** `/share/Container/homelab-jobs` (the compose file, `inky.env`,
+  `data/inky/` with the prepared pages, the credit history and last night's
+  security result) is inside the nightly `m920q-backup` archive like every other
+  app folder. Nothing in it is irreplaceable: the pages are rebuilt each night
+  and the credit history just starts again. The image is not in the archive;
+  `nas-jobs/./deploy` rebuilds it.
+- **Source:** this directory is part of the `homelab` repo, so the daily source
+  copy covers it. That copy leaves out git-ignored files, so **`.deploy.env` and
+  `frame/secrets.py` are not in it.** `.deploy.env` can be rebuilt from
+  `inky.env` in the server archive (same keys); `frame/secrets.py` is the WiFi
+  password plus `DASH_URL` and `DASH_TOKEN`, and is also on the Pico.
+- **The Pico:** `mpremote fs cat secrets.py` reads it back. The previous family
+  calendar firmware is in `family_calendar/_inkyframe/` and runs unchanged if
+  copied back (its `NAS_URL` is the old calendar server).
+- **Restore from scratch:** `cp deploy.env.example .deploy.env`, fill it in,
+  `cd ../nas-jobs && ./deploy`, then copy `frame/*.py` and `secrets.py` to the Pico.
+
 ## Known gaps
 
 - Container state is the host timer's (`homelab-status.timer`), so button B shows
