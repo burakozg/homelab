@@ -357,7 +357,13 @@ def outlook(snap: dict[str, Any], now: datetime, cert_days: int | None = None,
                      "bad" if cert_days < 10 else "warn" if cert_days < 21 else "good")]
     sec_tone, sec_lines, _ = security_view(sec, now)
     vh = (snap.get("fast") or {}).get("vault_health") or {}
-    vault = [line(f"vault doctor: {vh.get('summary') or 'no report'}", "")] if vh else []
+    vault: list[list[Any]] = []
+    if vh:
+        found = {"duplicate keys": len(vh.get("duplicate_key_notes") or []),
+                 "near-duplicates": len(vh.get("near_duplicate_groups") or []),
+                 "stubs": len(vh.get("stubs") or []) + len(vh.get("human_owned_stubs") or [])}
+        left = [f"{n} {k}" for k, n in found.items() if n]
+        vault = [line("vault doctor: " + (", ".join(left) if left else "all clean"), "warn" if left else "good")]
     return page("outlook", "Outlook", [
         tile((COLS[0], 34, TILE_W, 190), "SECURITY", sec_tone, str(len(sec_lines)) if sec_tone != "good" else "",
              sec_lines[:6]),

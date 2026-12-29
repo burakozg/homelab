@@ -99,6 +99,15 @@ class Wording(unittest.TestCase):
         self.assertIn("newest copy 237h old - STALE", json.dumps(page))
 
 
+class Vault(unittest.TestCase):
+    def test_vault_doctor_line_reads_the_real_report_fields(self):
+        s = snap()
+        s["fast"]["vault_health"] = {"duplicate_key_notes": [], "near_duplicate_groups": [1, 2], "stubs": [], "human_owned_stubs": []}
+        self.assertIn("2 near-duplicates", json.dumps(build.outlook(s, NOW)))
+        s["fast"]["vault_health"] = {"duplicate_key_notes": [], "near_duplicate_groups": [], "stubs": [], "human_owned_stubs": []}
+        self.assertIn("all clean", json.dumps(build.outlook(s, NOW)))
+
+
 class Security(unittest.TestCase):
     KEV = {"vulnerabilities": [{"cveID": "CVE-1", "vendorProject": "V", "product": "P", "dateAdded": "2026-12-29"},
                                {"cveID": "CVE-0", "vendorProject": "V", "product": "Old", "dateAdded": "2026-11-01"}]}
