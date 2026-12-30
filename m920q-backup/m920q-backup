@@ -85,6 +85,12 @@ def check_db(path):
 
 SNAPSHOT_SECONDS = 600       # a database locked this long is skipped, not waited for
 SKIPPED = []                 # databases left out of this run, listed again at the end
+DOCKER = "/usr/bin/docker"
+# Apps whose databases cannot be read while they run (music-assistant sets
+# PRAGMA locking_mode=exclusive, so even the online backup API is refused).
+# Each is stopped for the few seconds it takes to copy these folders' databases.
+QUIESCE = {"music-assistant": "/share/Container/music-assistant/data"}
+PRECOPY = {}                 # live database path -> consistent copy taken while its app was stopped
 
 
 class SnapshotTimeout(Exception):
@@ -113,6 +119,47 @@ def snapshot(path, copy, seconds=SNAPSHOT_SECONDS, busy=60):
         dst.close(); src.close()
 
 
+def docker(*args):
+    return subprocess.run([DOCKER, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def quiesced_copies(stage, apps=None):
+    """Stop each app, copy its databases, start it again (also when the copy fails).
+
+    Fills PRECOPY. An app that is not running is copied as it is; one that cannot be
+    stopped is left alone and its locked databases are skipped later with a WARNING.
+    Failing to start an app again is fatal: the run must be loud, not leave music off.
+    """
+    apps = QUIESCE if apps is None else apps
+    for app, folder in apps.items():
+        try:
+            was_running = docker("inspect", "-f", "{{.State.Running}}", app) == "true"
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            continue                     # no such container here
+        try:
+            if was_running:
+                docker("stop", "-t", "120", app)
+            try:
+                for root, _, files in os.walk(folder):
+                    for name in sorted(files):
+                        path = os.path.join(root, name)
+                        if not is_sqlite(path):
+                            continue
+                        copy = os.path.join(stage, f"{len(PRECOPY)}.db")
+                        snapshot(path, copy, seconds=120, busy=30)
+                        PRECOPY[path] = copy
+                        print(f"  database {path}: copied with {app} stopped")
+            finally:
+                if was_running:
+                    try:
+                        docker("start", app)
+                    except subprocess.CalledProcessError:
+                        time.sleep(10)
+                        docker("start", app)
+        except subprocess.CalledProcessError as err:
+            print(f"  WARNING could not stop {app}, its databases may be skipped: {err.stderr.strip()}")
+
+
 def add(tar, path, tmp):
     info = tar.gettarinfo(path, arcname=path.lstrip("/"))
     if info is None:                     # sockets and the like
@@ -129,7 +176,10 @@ def add(tar, path, tmp):
         if os.path.exists(copy):
             os.remove(copy)
         try:
-            snapshot(path, copy)
+            if path in PRECOPY:
+                shutil.copyfile(PRECOPY[path], copy)
+            else:
+                snapshot(path, copy)
         except (SnapshotTimeout, sqlite3.OperationalError) as err:
             if isinstance(err, sqlite3.OperationalError) and not any(w in str(err) for w in ("locked", "busy")):
                 raise                    # corrupt or unreadable: that must fail loudly
@@ -198,12 +248,19 @@ def run():
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     name = datetime.datetime.now().strftime("m920q-%Y%m%d-%H%M%S.tar.gz")
     archive = os.path.join(STAGE, name)
+    pre = os.path.join(STAGE, "quiesced")
+    shutil.rmtree(pre, ignore_errors=True)
+    os.makedirs(pre, mode=0o700)
+    PRECOPY.clear()
     try:
+        quiesced_copies(pre)
         count = build(archive)
     except BaseException:
         if os.path.exists(archive):
             os.remove(archive)
         raise
+    finally:
+        shutil.rmtree(pre, ignore_errors=True)
     size = os.path.getsize(archive)
     print(f"built {name}: {count} files, {size / 1e6:.1f} MB")
     if SKIPPED:

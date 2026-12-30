@@ -109,6 +109,73 @@ class TestDatabaseSnapshot(unittest.TestCase):
             self.assertNotIn(path.lstrip("/"), names)
 
 
+class TestQuiesce(unittest.TestCase):
+    """music-assistant locks its databases exclusively: stop it, copy, start it again."""
+
+    def setUp(self):
+        self.backup = TestDatabaseSnapshot.load()
+        self.backup.PRECOPY.clear()
+        self.calls = []
+        self.state = {"running": "true", "fail_copy": False}
+        self.real_docker, self.real_snapshot = self.backup.docker, self.backup.snapshot
+        self.backup.docker = self.fake_docker
+
+    def tearDown(self):
+        self.backup.docker, self.backup.snapshot = self.real_docker, self.real_snapshot
+
+    def fake_docker(self, *args):
+        self.calls.append(args[0])
+        return self.state["running"] if args[0] == "inspect" else ""
+
+    def folder(self, tmp):
+        data = os.path.join(tmp, "data"); os.mkdir(data)
+        path = os.path.join(data, "lib.db")
+        db = sqlite3.connect(path); db.execute("create table t (a)"); db.commit(); db.close()
+        Path(data, "notes.txt").write_text("not a database")
+        stage = os.path.join(tmp, "stage"); os.mkdir(stage)
+        return data, path, stage
+
+    def test_stops_copies_and_restarts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, path, stage = self.folder(tmp)
+            self.backup.quiesced_copies(stage, {"app": data})
+            self.assertEqual(self.calls, ["inspect", "stop", "start"])
+            self.assertEqual(list(self.backup.PRECOPY), [path])
+            self.assertTrue(os.path.exists(self.backup.PRECOPY[path]))
+
+    def test_restarts_even_when_the_copy_fails(self):
+        def boom(*a, **k): raise RuntimeError("disk full")
+        self.backup.snapshot = boom
+        with tempfile.TemporaryDirectory() as tmp:
+            data, path, stage = self.folder(tmp)
+            with self.assertRaises(RuntimeError):
+                self.backup.quiesced_copies(stage, {"app": data})
+            self.assertEqual(self.calls, ["inspect", "stop", "start"])
+
+    def test_an_app_that_was_stopped_is_not_started(self):
+        self.state["running"] = "false"
+        with tempfile.TemporaryDirectory() as tmp:
+            data, path, stage = self.folder(tmp)
+            self.backup.quiesced_copies(stage, {"app": data})
+            self.assertEqual(self.calls, ["inspect"])
+            self.assertIn(path, self.backup.PRECOPY)
+
+    def test_add_uses_the_copy_taken_while_stopped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data, path, stage = self.folder(tmp)
+            self.backup.quiesced_copies(stage, {"app": data})
+            writer = sqlite3.connect(path, isolation_level=None); writer.execute("begin exclusive")
+            try:
+                with tarfile.open(os.path.join(tmp, "o.tar"), "w") as tar:
+                    work = os.path.join(tmp, "w"); os.mkdir(work)
+                    self.backup.SKIPPED.clear()
+                    self.backup.add(tar, path, work)
+                    self.assertIn(path.lstrip("/"), tar.getnames())
+                self.assertEqual(self.backup.SKIPPED, [])
+            finally:
+                writer.execute("rollback"); writer.close()
+
+
 class TestSourceBackup(unittest.TestCase):
     def test_secrets_are_left_out_but_examples_kept(self):
         for name in (".env", ".deploy.env", "a/.env.bak", "x.pem", "id_ed25519"):
