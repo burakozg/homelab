@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Find duplicate files on the NAS and move them to quarantine. Run it on the Mac.
+#
+#   ./deploy                 build the image and install everything on the server
+#   ./deploy ship            build only
+#   ./deploy apply           install dedupe.toml and the compose file
+#   ./deploy render          write deploy-out/ and stop
+#   ./deploy credentials     set the NAS account used for the read-only mounts
+#   ./deploy scan            start a scan (changes nothing; keeps running if you disconnect)
+#   ./deploy logs            follow the running scan
+#   ./deploy report [RUN]    show a scan's result and copy its plan to deploy-out/
+#   ./deploy quarantine RUN  move that plan's duplicates aside, after asking
+#   ./deploy restore RUN     put them back
+#   ./deploy check           is it installed and configured
+#
+# Nothing here deletes a file. Empty _dedupe-quarantine on the NAS yourself.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+. ../deploy.lib.sh
+nas_load_env "$PWD" "/share/Container/nas-dedupe"
+
+LIFECYCLE=compose
+TAG="nas-dedupe:1"
+COMPOSE="docker-compose.nas.yml"
+OUT="deploy-out"
+NAME="nas-dedupe-scan"
+QNAP_SSH="${QNAP_SSH:-admin@nas.local}"
+QNAP_SSH_PORT="${QNAP_SSH_PORT:-22}"
+QNAP_SMB_HOST="${QNAP_SMB_HOST:-nas.local}"
+QNAP_WORK_DIR="${QNAP_WORK_DIR:-/share/Container/nas-dedupe}"
+
+qnap_ssh() { ssh -p "$QNAP_SSH_PORT" "$QNAP_SSH" "$@"; }
+compose() { nas_ssh "cd '${NAS_APP_DIR}' && ${NAS_DOCKER_ENV} '${NAS_DOCKER_BIN}' compose -f ${COMPOSE} $*"; }
+running() { nas_ssh "'${NAS_DOCKER_BIN}' ps -q --filter name=^${NAME}\$" | grep -q .; }
+run_id() {
+  case "${1:-}" in ''|*[!0-9-]*) die "give a run id, such as 20260101-120000 (see ./deploy report)" ;; esac
+}
+
+pick_python() {
+  local c
+  for c in "${PYTHON:-}" python3.14 python3.13 python3.12 python3.11 python3; do
+    [ -n "$c" ] || continue
+    if "$c" -c 'import sys; raise SystemExit(sys.version_info < (3, 11))' 2>/dev/null; then
+      echo "$c"; return 0
+    fi
+  done
+  die "no python >= 3.11 found"
+}
+
+do_render() {
+  [ -f dedupe.toml ] || die "no dedupe.toml yet: copy dedupe.example.toml and fill in your folders."
+  local user
+  user="$(nas_ssh 'echo "$(id -u):$(id -g)"')"
+  mkdir -p "$OUT"
+  PYTHONDONTWRITEBYTECODE=1 "$(pick_python)" render.py dedupe.toml "$user" "${OUT}/${COMPOSE}"
+}
+
+do_ship() {
+  nas_require_reachable
+  nas_require_clean "$PWD"
+  nas_put Dockerfile "${NAS_APP_DIR}/build/Dockerfile"
+  nas_put scan.py "${NAS_APP_DIR}/build/scan.py"
+  nas_build_image_remote "$TAG" "${NAS_APP_DIR}/build"
+  nas_ssh "mkdir -p '${NAS_APP_DIR}/out'"
+}
+
+do_apply() {
+  nas_require_reachable
+  do_render
+  running && die "a scan is running; wait for it to finish (./deploy logs)."
+  # The volumes hold only mount settings, and docker keeps old ones for ever.
+  # Dropping them applies a changed share list or password; NAS files are untouched.
+  if nas_exists "${NAS_APP_DIR}/${COMPOSE}" && nas_exists "${NAS_APP_DIR}/.env"; then
+    compose down -v >/dev/null 2>&1 || true
+  fi
+  nas_put "${OUT}/${COMPOSE}" "${NAS_APP_DIR}/${COMPOSE}"
+  nas_put dedupe.toml "${NAS_APP_DIR}/dedupe.toml"
+  echo "✓ installed. Next: ./deploy credentials (once), then ./deploy scan"
+}
+
+do_credentials() {
+  nas_require_reachable
+  running && die "a scan is running; wait for it to finish."
+  local user pass
+  read -r -p "NAS account (read-only access is enough): " user
+  read -r -s -p "Password: " pass; echo
+  [ -n "$user" ] && [ -n "$pass" ] || die "both are needed."
+  case "${user}${pass}" in *[,\'\\]*) die "commas, quotes and backslashes don't work in mount options; pick another password." ;; esac
+  # Over stdin, so it never appears in a process list.
+  printf "SMB_HOST='%s'\nSMB_USER='%s'\nSMB_PASSWORD='%s'\n" "$QNAP_SMB_HOST" "$user" "$pass" \
+    | nas_ssh "umask 077; mkdir -p '${NAS_APP_DIR}' && cat > '${NAS_APP_DIR}/.env.new' && mv -f '${NAS_APP_DIR}/.env.new' '${NAS_APP_DIR}/.env'"
+  if nas_exists "${NAS_APP_DIR}/${COMPOSE}"; then compose down -v >/dev/null 2>&1 || true; fi
+  echo "✓ saved on the server (readable only by its deploy account)"
+}
+
+do_scan() {
+  nas_require_reachable
+  nas_exists "${NAS_APP_DIR}/.env" || die "no NAS account set: run ./deploy credentials first."
+  nas_exists "${NAS_APP_DIR}/${COMPOSE}" || die "not installed: run ./deploy first."
+  running && die "a scan is already running (./deploy logs)."
+  nas_ssh "'${NAS_DOCKER_BIN}' rm '${NAME}' >/dev/null 2>&1 || true"
+  compose run -d --name "$NAME" scan
+  echo "✓ scan started. ./deploy logs to follow, ./deploy report when done."
+}
+
+latest_run() { nas_ssh "cd '${NAS_APP_DIR}/out' && ls -1d */summary.txt 2>/dev/null | sort | tail -n 1 | cut -d/ -f1"; }
+
+do_report() {
+  nas_require_reachable
+  running && echo "! a scan is still running; this is the last finished one"
+  local run="${1:-$(latest_run)}" f
+  [ -n "$run" ] || die "no finished scan yet."
+  run_id "$run"
+  mkdir -p "${OUT}/${run}"
+  nas_get "${NAS_APP_DIR}/out/${run}/summary.txt" "${OUT}/${run}/summary.txt" || die "no finished scan ${run}."
+  for f in plan.tsv problems.txt; do
+    nas_ssh "cat '${NAS_APP_DIR}/out/${run}/${f}'" > "${OUT}/${run}/${f}"
+  done
+  cat "${OUT}/${run}/summary.txt"
+  echo; echo "Full list (remove, keep, bytes): $PWD/${OUT}/${run}/plan.tsv"
+}
+
+on_nas() { # MODE RUN
+  local d="${QNAP_WORK_DIR}/$2"
+  qnap_ssh "mkdir -p '$d' && cat > '$d/quarantine.sh'" < quarantine.sh
+  qnap_ssh "bash '$d/quarantine.sh' '$1' '$2' '$d/plan.tsv' '$d/moved.log'"
+}
+
+do_quarantine() {
+  local run="${1:-}" answer want got; run_id "$run"
+  do_report "$run"
+  [ -s "${OUT}/${run}/plan.tsv" ] || die "nothing to move."
+  echo
+  read -r -p "Move these files to _dedupe-quarantine on the NAS? Type the run id to confirm: " answer
+  [ "$answer" = "$run" ] || die "not confirmed; nothing moved."
+  qnap_ssh "mkdir -p '${QNAP_WORK_DIR}/${run}' && cat > '${QNAP_WORK_DIR}/${run}/plan.tsv'" < "${OUT}/${run}/plan.tsv"
+  want="$(wc -c < "${OUT}/${run}/plan.tsv" | tr -d ' ')"
+  got="$(qnap_ssh "wc -c < '${QNAP_WORK_DIR}/${run}/plan.tsv'" | tr -d ' ')"
+  [ "$want" = "$got" ] || die "the plan didn't copy cleanly; nothing moved."
+  on_nas move "$run"
+}
+
+do_check() {
+  nas_require_reachable
+  local bad=0
+  nas_ssh "'${NAS_DOCKER_BIN}' image inspect '${TAG}' >/dev/null 2>&1" && echo "✓ image" || { echo "✗ image missing: ./deploy"; bad=1; }
+  nas_exists "${NAS_APP_DIR}/${COMPOSE}" && echo "✓ configuration" || { echo "✗ no configuration: fill in dedupe.toml, then ./deploy apply"; bad=1; }
+  nas_exists "${NAS_APP_DIR}/.env" && echo "✓ NAS account saved" || { echo "✗ no NAS account: ./deploy credentials"; bad=1; }
+  running && echo "• a scan is running"
+  return "$bad"
+}
+
+NO_APPLY=false VERB="" ARG=""
+for arg in "$@"; do
+  nas_global_flag "$arg" && continue
+  if [ -z "$VERB" ]; then VERB="$arg"; elif [ -z "$ARG" ]; then ARG="$arg"; else die "too many arguments"; fi
+done
+case "${VERB:-up}" in
+  up) do_ship; if [ "$NO_APPLY" = false ]; then do_apply; fi ;;
+  ship) do_ship ;;
+  apply) do_apply ;;
+  render) nas_require_reachable; do_render ;;
+  credentials) do_credentials ;;
+  scan) do_scan ;;
+  logs) nas_ssh -t "'${NAS_DOCKER_BIN}' logs -f ${NAME}" ;;
+  report) do_report "$ARG" ;;
+  quarantine) do_quarantine "$ARG" ;;
+  restore) run_id "$ARG"; on_nas restore "$ARG" ;;
+  check) do_check ;;
+  help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown argument: ${VERB}. Try ./deploy help" ;;
+esac

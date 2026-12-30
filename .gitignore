@@ -29,6 +29,11 @@ server/.deploy.env
 # security scan: real deploy values
 security-scan/.deploy.env
 
+# NAS duplicate finder: real addresses, real folder names, rendered files and plans
+nas-dedupe/.deploy.env
+nas-dedupe/dedupe.toml
+nas-dedupe/deploy-out/
+
 # Inky dashboard: real addresses and tokens, the Pico's secrets, rendered files
 inky-dashboard/.deploy.env
 inky-dashboard/frame/secrets.py

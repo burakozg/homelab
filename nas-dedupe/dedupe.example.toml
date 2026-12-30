@@ -1,0 +1,28 @@
+# Copy to dedupe.toml (git-ignored). Paths start with the NAS share name.
+
+# Folders that never lose a file. Earlier wins when several hold a copy.
+keep = [
+  "photos",
+  "documents",
+]
+
+# Old backup folders. Only files in here can be moved to quarantine.
+remove_from = [
+  "old_disks/Backup-1",
+  "old_disks/Backup-2",
+]
+
+# Name patterns, or path patterns when they contain a slash. Folders where a
+# missing file breaks the whole: catalogs, phone backups, VMs, projects.
+exclude = [
+  "*.lrcat", "*.lrdata", "*.photoslibrary", "*.sparsebundle",
+  "MobileSync", "node_modules", "Lightroom Backup",
+]
+
+min_size_mb = 1          # ignore anything smaller
+match_name = true        # false: renamed copies count too (same size and contents)
+between_backups = false  # second pass: also compare remove_from folders with each other
+
+# Folders compared only among themselves, one list per person. Without this, one
+# person's file could go because somebody else has a copy.
+# separate = [["alex_backup", "alex_work"]]
