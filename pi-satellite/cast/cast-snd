@@ -18,7 +18,7 @@ BEEP_SECONDS = 0.6  # the wake beep is 0.52 s; anything shorter is treated as a 
 
 
 def config():
-    cfg = {"LOCAL": "1", "BEEP": "1", "WEBHOOK_URL": "", "BASE_URL": "", "LOCAL_CMD":
+    cfg = {"LOCAL": "1", "CAST": "1", "BEEP": "1", "WEBHOOK_URL": "", "BASE_URL": "", "LOCAL_CMD":
            "aplay -D speaker -r 22050 -c 1 -f S16_LE -t raw"}
     try:
         for line in (HOME / "config.env").read_text().splitlines():
@@ -67,7 +67,7 @@ def main():
     if seconds < 0.05:
         return
     kind = "beep" if seconds <= BEEP_SECONDS else "speech"
-    if kind == "beep" and cfg["BEEP"] != "1":
+    if cfg["CAST"] != "1" or (kind == "beep" and cfg["BEEP"] != "1"):
         return
     if not cfg["WEBHOOK_URL"] or not cfg["BASE_URL"]:
         log("not configured, nothing cast")
