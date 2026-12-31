@@ -18,6 +18,9 @@ PI_NAME='rhasspy-[0-9]{8}-[0-9]{6}\.tar\.gz'
 STAMP='[0-9]{8}T[0-9]{6}Z\.json\.gz'
 
 die() { echo "receive: $*" >&2; exit 1; }
+# File size from the inode. Not `wc -c < file`: busybox's wc reads the whole file,
+# which for fourteen 6 GB archives took longer than the alert's timeout.
+size() { stat -c %s "$1" 2>/dev/null || ls -l "$1" | awk '{print $5}'; }
 valid() {
   printf '%s\n' "$1" | grep -qxE 'm920q-[0-9]{8}-[0-9]{6}\.tar\.gz' || die "bad archive name"
 }
@@ -48,7 +51,7 @@ case "${1:-}" in
   list)
     cd "$DIR"
     for f in $(ls -1 | grep -xE 'm920q-[0-9]{8}-[0-9]{6}\.tar\.gz' | sort); do
-      echo "$f $(wc -c < "$f")"
+      echo "$f $(size "$f")"
     done
     ;;
   get)
@@ -79,7 +82,7 @@ case "${1:-}" in
   dump-list)
     cd "$DUMPS"
     for f in $(ls -1 | grep -xE "(the_brain|hobby)-$STAMP" | sort); do
-      echo "$f $(wc -c < "$f")"
+      echo "$f $(size "$f")"
     done
     ;;
   pi-put)
@@ -105,7 +108,7 @@ case "${1:-}" in
     [ -d "$PI" ] || exit 0
     cd "$PI"
     for f in $(ls -1 | grep -xE "$PI_NAME" | sort); do
-      echo "$f $(wc -c < "$f" | tr -d ' ')"
+      echo "$f $(size "$f")"
     done
     ;;
   pi-get)
